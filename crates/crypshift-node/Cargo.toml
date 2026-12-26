@@ -1,0 +1,25 @@
+[package]
+name = "crypshift-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Native Node.js and TypeScript bindings (napi-rs) for the CrypShift Post-Quantum Crypto-Agility SDK"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+crypshift-core = { path = "../crypshift-core" }
+crypshift-policy = { path = "../crypshift-policy" }
+napi = { version = "2", default-features = false, features = ["napi8"] }
+napi-derive = "2"
+
+[build-dependencies]
+napi-build = "2"
+

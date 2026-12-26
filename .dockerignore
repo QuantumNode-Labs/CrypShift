@@ -1,0 +1,8 @@
+target/
+fuzz/target/
+.git/
+.github/
+*.csks
+*.cssk
+proptest-regressions/
+

@@ -1,0 +1,36 @@
+[package]
+name = "crypshift-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "Differential fuzzing oracles, formal cryptographic invariants, and biased proptest verification suite for CrypShift"
+
+[lints]
+workspace = true
+
+[features]
+default = ["enterprise"]
+enterprise = ["dep:crypshift-control-plane", "dep:crypshift-kms"]
+
+[dependencies]
+crypshift-control-plane = { path = "../crypshift-control-plane", optional = true }
+crypshift-core = { path = "../crypshift-core", features = ["backend-aws-lc", "backend-rustcrypto"] }
+crypshift-kms = { path = "../crypshift-kms", optional = true }
+crypshift-policy = { path = "../crypshift-policy" }
+subtle.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+aws-lc-rs.workspace = true
+crypshift-ffi = { path = "../crypshift-ffi" }
+hex = "0.4"
+ml-dsa.workspace = true
+ml-kem.workspace = true
+proptest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha3.workspace = true
+

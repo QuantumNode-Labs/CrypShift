@@ -1,0 +1,61 @@
+name: CrypShift Continuous Fuzzing & Side-Channel Assurance
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  libfuzzer-asan:
+    name: Coverage-Guided libFuzzer + AddressSanitizer (Nightly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust nightly toolchain
+        run: rustup toolchain install nightly --profile minimal
+      - name: Build and run all 3 libFuzzer + ASan targets (optimized + debug-assertions)
+        env:
+          RUSTFLAGS: >-
+            -Cpasses=sancov-module
+            -Cllvm-args=-sanitizer-coverage-level=4
+            -Cllvm-args=-sanitizer-coverage-inline-8bit-counters
+            -Cllvm-args=-sanitizer-coverage-pc-table
+            -Cdebug-assertions
+            -Zsanitizer=address
+        run: |
+          cargo +nightly build --release --manifest-path fuzz/Cargo.toml --target x86_64-unknown-linux-gnu
+          fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_untrusted_wire -runs=50000
+          fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_enterprise -runs=15000
+          fuzz/target/x86_64-unknown-linux-gnu/release/fuzz_differential -runs=2500
+
+  dudect-side-channel:
+    name: Statistical Constant-Time Verification (dudect Welch t-test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run release dudect timing side-channel suite
+        run: cargo run --release -p crypshift-verify --example dudect_constant_time
+
+  miri-ffi-provenance:
+    name: Miri Formal UB, Tree Borrows & Memory Leak Check (FFI & Core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust nightly with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal
+          rustup component add miri --toolchain nightly
+      - name: Interpret unsafe C-ABI FFI and secret containers under Miri
+        run: |
+          cargo +nightly miri test -p crypshift-core --no-default-features --features backend-rustcrypto -- secret_bytes
+          cargo +nightly miri test -p crypshift-ffi --no-default-features --features pure-rust
+

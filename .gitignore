@@ -1,0 +1,58 @@
+# Build & compiler artifacts
+target/
+dist/
+build/
+artifacts/
+pkg/
+*.egg-info/
+*.whl
+*.tgz
+fuzz/Cargo.lock
+fuzz/corpus/
+fuzz/artifacts/
+proptest-regressions/
+**/*.rs.bk
+
+# Language runtimes & native addons
+*.pyc
+__pycache__/
+.pytest_cache/
+*.so
+*.dylib
+*.dll
+*.wasm
+*.node
+bindings/node/prebuilds/
+node_modules/
+
+# Environment files & registry auth configs (NEVER commit secrets or tokens)
+.env
+.env.*
+*.env
+!.env.example
+.npmrc
+.pypirc
+
+# Cryptographic keysets, vaults, private keys, certificates & HSM token stores
+*.csks
+*.cssk
+*.kek.kms
+*.vault
+*.key
+*.pem
+*.der
+*.p8
+*.p12
+*.pfx
+*.jks
+*credentials*.json
+*service-account*.json
+softhsm2.conf
+tokens/
+
+# OS & editor metadata
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

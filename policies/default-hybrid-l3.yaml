@@ -1,0 +1,24 @@
+version: "1.0"
+policy_id: "prod-pqc-hybrid-l3-2026"
+minimum_nist_level: 3
+require_hybrid: true
+backend: "auto"
+
+kem:
+  active_suite: "x25519-mlkem768"
+  allowed_decapsulation_suites:
+    - "x25519-mlkem768"
+    - "x25519-mlkem1024"
+
+signature:
+  active_suite: "ed25519-mldsa65"
+  allowed_verification_suites:
+    - "ed25519-mldsa65"
+    - "ed25519-mldsa87"
+
+aead:
+  active_cipher: "aes-256-gcm"
+  allowed_decryption_ciphers:
+    - "aes-256-gcm"
+    - "chacha20-poly1305"
+

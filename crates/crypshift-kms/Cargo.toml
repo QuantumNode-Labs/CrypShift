@@ -1,0 +1,31 @@
+[package]
+name = "crypshift-kms"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "../../README.md"
+keywords = ["post-quantum", "kms", "pkcs11", "hsm", "cryptography"]
+categories = ["cryptography", "authentication"]
+description = "Cloud KMS (TLS 1.2/1.3) and native OASIS PKCS#11 v2.40 C-ABI HSM connectors for CrypShift"
+
+[lints]
+workspace = true
+
+[dependencies]
+cryptoki = "0.12.1"
+crypshift-core = { path = "../crypshift-core", version = "0.2.0" }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.0" }
+getrandom.workspace = true
+hmac = "0.12"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+webpki-roots = "1.0"
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

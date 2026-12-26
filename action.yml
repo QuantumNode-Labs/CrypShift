@@ -1,0 +1,90 @@
+name: "CrypShift PQC Policy Gate & Quantum Debt Scanner"
+description: "Shift-Left NIST Post-Quantum policy validation, SARIF 2.1.0 Code Scanning discovery, and CycloneDX 1.6 CBOM export."
+author: "QuantumNode-Labs"
+
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  policy:
+    description: "Optional path to a CrypShift YAML/JSON policy file to validate and export a CycloneDX 1.6 CBOM from."
+    required: false
+    default: ""
+  scan-path:
+    description: "Repository path to scan for quantum-vulnerable (RSA, ECDSA) and weak cryptographic primitives."
+    required: false
+    default: "."
+  sarif-output:
+    description: "Output file path for the generated SARIF 2.1.0 report (uploadable to GitHub Code Scanning)."
+    required: false
+    default: "crypshift-pqc.sarif"
+  cbom-output:
+    description: "Output file path for the generated CycloneDX 1.6 CBOM JSON artifact."
+    required: false
+    default: "crypshift-cbom.cdx.json"
+  fail-on-findings:
+    description: "Set to 'true' to fail the workflow step (exit code 3) if quantum-vulnerable primitives are detected."
+    required: false
+    default: "false"
+
+outputs:
+  sarif-file:
+    description: "Path to the generated SARIF 2.1.0 report."
+    value: ${{ steps.run-gate.outputs.sarif_file }}
+  cbom-file:
+    description: "Path to the generated CycloneDX 1.6 CBOM file."
+    value: ${{ steps.run-gate.outputs.cbom_file }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Build CrypShift CLI (if not pre-installed on PATH)
+      shell: bash
+      env:
+        ACTION_ROOT: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if ! command -v crypshift >/dev/null 2>&1; then
+          cargo build --release --manifest-path "$ACTION_ROOT/Cargo.toml" -p crypshift-cli
+          echo "$ACTION_ROOT/target/release" >> "$GITHUB_PATH"
+        fi
+
+    - name: Execute Shift-Left PQC Gate, SARIF Scan, and CBOM Export
+      id: run-gate
+      shell: bash
+      # Security invariant: untrusted inputs are NEVER interpolated inside the shell script body;
+      # all inputs are bound strictly via environment variables and passed as quoted arguments.
+      env:
+        INPUT_POLICY: ${{ inputs.policy }}
+        INPUT_SCAN_PATH: ${{ inputs.scan-path }}
+        INPUT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+        INPUT_CBOM_OUTPUT: ${{ inputs.cbom-output }}
+        INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$INPUT_POLICY" ]]; then
+          crypshift check-policy "$INPUT_POLICY"
+          crypshift self-test "$INPUT_POLICY"
+          crypshift cbom "$INPUT_POLICY" --format cyclonedx > "$INPUT_CBOM_OUTPUT"
+        else
+          crypshift scan "$INPUT_SCAN_PATH" --format cyclonedx > "$INPUT_CBOM_OUTPUT"
+        fi
+
+        SCAN_ARGS=("$INPUT_SCAN_PATH" "--format" "sarif")
+        if [[ "$INPUT_FAIL_ON_FINDINGS" == "true" ]]; then
+          SCAN_ARGS+=("--fail-on-findings")
+        fi
+
+        set +e
+        crypshift scan "${SCAN_ARGS[@]}" > "$INPUT_SARIF_OUTPUT"
+        SCAN_EXIT=$?
+        set -e
+
+        {
+          echo "sarif_file=$INPUT_SARIF_OUTPUT"
+          echo "cbom_file=$INPUT_CBOM_OUTPUT"
+        } >> "$GITHUB_OUTPUT"
+
+        exit "$SCAN_EXIT"
+

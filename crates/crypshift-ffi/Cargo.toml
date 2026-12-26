@@ -1,0 +1,25 @@
+[package]
+name = "crypshift-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+description = "C-ABI bindings for CrypShift supporting C, C++, and Go (cgo) native runtimes"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["crypshift-core/default", "crypshift-policy/default"]
+pure-rust = ["crypshift-core/backend-rustcrypto", "crypshift-policy/pure-rust"]
+
+[dependencies]
+crypshift-core = { path = "../crypshift-core", default-features = false }
+crypshift-policy = { path = "../crypshift-policy", default-features = false }
+zeroize.workspace = true
+

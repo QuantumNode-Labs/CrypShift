@@ -1,0 +1,35 @@
+[package]
+name = "crypshift-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+crypshift-core = { path = "../crates/crypshift-core" }
+crypshift-verify = { path = "../crates/crypshift-verify" }
+
+[[bin]]
+name = "fuzz_differential"
+path = "fuzz_targets/fuzz_differential.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_untrusted_wire"
+path = "fuzz_targets/fuzz_untrusted_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_enterprise"
+path = "fuzz_targets/fuzz_enterprise.rs"
+test = false
+doc = false
+bench = false
+

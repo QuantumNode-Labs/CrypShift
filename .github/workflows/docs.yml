@@ -1,0 +1,62 @@
+name: NatSpec Documentation (GitHub Pages)
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-docs:
+    name: Build NatSpec Rustdoc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install python3-dev for PyO3 doc build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev
+      - name: Generate NatSpec Rustdoc with -D warnings
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --workspace --no-deps
+          cat > target/doc/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=crypshift_core/index.html">
+            <title>CrypShift NatSpec API Documentation</title>
+          </head>
+          <body>
+            <p>Redirecting to <a href="crypshift_core/index.html">CrypShift Core NatSpec Documentation</a>...</p>
+          </body>
+          </html>
+          HTML
+      - uses: actions/upload-pages-artifact@v3
+        if: ${{ !github.event.repository.private }}
+        with:
+          path: "target/doc"
+
+  deploy-pages:
+    name: Deploy NatSpec Docs to GitHub Pages
+    needs: build-docs
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4
+

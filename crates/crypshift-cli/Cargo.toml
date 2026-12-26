@@ -1,0 +1,27 @@
+[package]
+name = "crypshift-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["post-quantum", "cbom", "pqc", "cryptography", "cli"]
+categories = ["command-line-utilities", "cryptography"]
+description = "Shift-Left policy gate, Cryptography Bill of Materials (CBOM) generator, and self-test CLI for CrypShift"
+
+[[bin]]
+name = "crypshift"
+path = "src/main.rs"
+doc = false
+
+[lints]
+workspace = true
+
+[dependencies]
+crypshift-core = { path = "../crypshift-core", version = "0.2.0" }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.0" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+

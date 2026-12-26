@@ -1,0 +1,169 @@
+name: CrypShift Security & Verification CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-test-and-natspec:
+    name: Workspace Tests, Vectors, Invariants & NatSpec Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain, python3-dev, and SoftHSMv2 PKCS#11 module
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev softhsm2
+          rustup component add clippy
+      - name: Enforce 7-bit ASCII and zero-emoji policy on source code
+        run: |
+          python3 - <<'PY'
+          import os
+          for dirpath, dirnames, filenames in os.walk("."):
+              dirnames[:] = [d for d in dirnames if d not in ("target", ".git", "vectors")]
+              for fn in filenames:
+                  p = os.path.join(dirpath, fn)
+                  with open(p, "r", encoding="utf-8") as f:
+                      txt = f.read()
+                  for idx, ch in enumerate(txt):
+                      assert ord(ch) <= 127, f"Non-ASCII char in {p} at {idx}"
+          print("ASCII & zero-emoji check passed.")
+          PY
+      - name: Run strict Clippy lints across workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build NatSpec Rustdoc with -D warnings
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps
+      - name: Run full workspace test suite (including Wycheproof, Proptest, Adversarial, PKCS#11 SoftHSMv2 & Concurrency)
+        env:
+          RUSTFLAGS: "-D warnings"
+          CRYPSHIFT_REQUIRE_PKCS11: "1"
+        run: cargo test --workspace
+      - name: Run Shift-Left CLI policy gates and CBOM check
+        run: |
+          cargo run -p crypshift-cli -- check-policy policies/default-hybrid-l3.yaml
+          cargo run -p crypshift-cli -- check-policy policies/high-security-l5.yaml
+          cargo run -p crypshift-cli -- check-policy policies/rollover-l3-to-l5.json
+          cargo run -p crypshift-cli -- check-policy policies/cnsa-2.0-pure-pqc-l5.yaml
+          cargo run -p crypshift-cli -- cbom policies/default-hybrid-l3.yaml > /dev/null
+          cargo run -p crypshift-cli -- self-test
+          cargo run -p crypshift-cli -- self-test policies/cnsa-2.0-pure-pqc-l5.yaml
+
+  c-abi-sanitizers:
+    name: C-ABI ASan & UBSan Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build crypshift-ffi and run C harness with AddressSanitizer + UndefinedBehaviorSanitizer
+        run: |
+          cargo build -p crypshift-ffi
+          gcc -Wall -Wextra -Werror -fsanitize=address,undefined -I crates/crypshift-ffi/include examples/c_hybrid_pqc.c \
+              -L target/debug -lcrypshift_ffi -Wl,-rpath,"$PWD/target/debug" -o /tmp/ci_ffi_test
+          /tmp/ci_ffi_test
+
+  wasm-build-check:
+    name: Pure-Rust WebAssembly Target Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add wasm32-unknown-unknown target and check crypshift-wasm
+        run: |
+          rustup target add wasm32-unknown-unknown
+          RUSTFLAGS='-D warnings --cfg getrandom_backend="wasm_js"' cargo check -p crypshift-wasm --target wasm32-unknown-unknown
+
+  go-cgo-race-tests:
+    name: Go cgo Bindings (-race)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build crypshift-ffi and run Go race-detector suite
+        run: |
+          cargo build -p crypshift-ffi
+          cd bindings/go
+          LD_LIBRARY_PATH="$PWD/../../target/debug" go test -race -v ./...
+
+  python-pyo3-tests:
+    name: Python PyO3 Adversarial & Example Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install python3-dev, build extension-module, and run tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev
+          cargo build -p crypshift-py --features extension-module
+          mkdir -p /tmp/crypshift_py
+          cp target/debug/libcrypshift.so /tmp/crypshift_py/crypshift.so
+          PYTHONPATH=/tmp/crypshift_py python3 examples/python_zero_downtime_migration.py
+          PYTHONPATH=/tmp/crypshift_py python3 examples/python_sqlite_live_migration_demo.py
+          PYTHONPATH=/tmp/crypshift_py python3 crates/crypshift-py/tests/adversarial_py.py -v
+
+  fips-build-check:
+    name: FIPS 140-3 Feature Compilation Check (aws-lc-fips-sys)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FIPS native build prerequisites (cmake, clang, libclang-dev, go)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libclang-dev golang-go
+      - name: Verify crypshift-core compiles with --features fips
+        run: cargo check -p crypshift-core --features fips
+
+  nodejs-napi-tests:
+    name: Node.js / TypeScript Native Addon Tests (napi-rs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build crypshift-node and run Node.js migration test suite
+        run: |
+          cargo build -p crypshift-node
+          node bindings/node/test.mjs
+
+  polyglot-5lang-interop:
+    name: 5-Language Polyglot Wire Interop (Rust CLI + Python + Node.js + Go + C ASan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build all native runtimes and run 5-language wire interop harness
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev
+          cargo build -p crypshift-cli -p crypshift-ffi -p crypshift-node
+          cargo build -p crypshift-py --features extension-module
+          mkdir -p /tmp/crypshift_py
+          cp target/debug/libcrypshift.so /tmp/crypshift_py/crypshift.so
+          PYTHONPATH=/tmp/crypshift_py python3 examples/polyglot_e2e_interop.py
+
+  supply-chain-audit:
+    name: Dependency Security Audit (cargo-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+
+

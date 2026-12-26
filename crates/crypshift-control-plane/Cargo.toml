@@ -1,0 +1,28 @@
+[package]
+name = "crypshift-control-plane"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+readme = "../../README.md"
+keywords = ["post-quantum", "cbom", "pqc", "cryptography", "policy"]
+categories = ["cryptography", "web-programming::http-server"]
+description = "Signed PQC policy distribution Control Plane, CycloneDX 1.6 CBOM Fleet Dashboard, and Prometheus metrics server for CrypShift"
+
+[lints]
+workspace = true
+
+[dependencies]
+crypshift-core = { path = "../crypshift-core", version = "0.2.0" }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.0" }
+serde.workspace = true
+serde_json.workspace = true
+sha3.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+

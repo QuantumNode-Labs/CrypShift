@@ -1,0 +1,27 @@
+[package]
+name = "crypshift-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+readme = "../../README.md"
+keywords = ["post-quantum", "wasm", "pqc", "cryptography", "ml-kem"]
+categories = ["cryptography", "wasm"]
+description = "WebAssembly (wasm-bindgen) bindings for CrypShift powered by the pure-Rust PQC backend"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+crypshift-core = { path = "../crypshift-core", version = "0.2.0", default-features = false, features = ["wasm"] }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.0", default-features = false, features = ["wasm"] }
+serde_json.workspace = true
+serde-saphyr.workspace = true
+wasm-bindgen = "0.2"
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }

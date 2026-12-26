@@ -1,0 +1,34 @@
+{
+  "name": "@crypshift/node",
+  "version": "0.2.1",
+  "description": "Native Node.js and TypeScript bindings for the CrypShift Post-Quantum Crypto-Agility SDK",
+  "homepage": "https://github.com/QuantumNode-Labs/CrypShift#readme",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "files": [
+    "README.md",
+    "index.cjs",
+    "index.d.ts",
+    "prebuilds/*.node"
+  ],
+  "keywords": [
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "ml-dsa",
+    "cryptography",
+    "crypto-agility"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QuantumNode-Labs/CrypShift.git",
+    "directory": "bindings/node"
+  },
+  "license": "MIT OR Apache-2.0",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "engines": {
+    "node": ">= 18"
+  }
+}

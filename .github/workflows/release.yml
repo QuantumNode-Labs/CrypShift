@@ -1,0 +1,350 @@
+name: CrypShift OSS Release Pipeline
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: "Publish @crypshift/node to npm on manual dispatch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-before-release:
+    name: Pre-Release Security, Clippy & Test Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev cmake clang libclang-dev softhsm2
+          rustup component add clippy
+      - name: Run strict Clippy, NatSpec Rustdoc, and full workspace test suite
+        env:
+          RUSTFLAGS: "-D warnings"
+          RUSTDOCFLAGS: "-D warnings"
+          CRYPSHIFT_REQUIRE_PKCS11: "1"
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo doc --workspace --no-deps
+          cargo test --workspace
+
+  build-cli-artifacts:
+    name: Build crypshift-cli Release Binary (${{ matrix.label }})
+    needs: verify-before-release
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_npm != true
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x86_64
+            target: x86_64-unknown-linux-gnu
+            bin_name: crypshift
+            archive: crypshift-cli-linux-x86_64.tar.gz
+          - os: ubuntu-24.04-arm
+            label: linux-aarch64
+            target: aarch64-unknown-linux-gnu
+            bin_name: crypshift
+            archive: crypshift-cli-linux-aarch64.tar.gz
+          - os: macos-latest
+            label: macos-arm64
+            target: aarch64-apple-darwin
+            bin_name: crypshift
+            archive: crypshift-cli-macos-arm64.tar.gz
+          - os: windows-latest
+            label: windows-x86_64
+            target: x86_64-pc-windows-msvc
+            bin_name: crypshift.exe
+            archive: crypshift-cli-windows-x86_64.zip
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux CMake/Clang prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libclang-dev
+      - name: Install NASM on Windows (required by aws-lc-sys)
+        if: runner.os == 'Windows'
+        run: choco install nasm -y
+      - name: Build release CLI binary
+        run: cargo build --release -p crypshift-cli --target ${{ matrix.target }}
+      - name: Package CLI archive and portable SHA-256 checksum
+        shell: bash
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+          ARCHIVE_NAME: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [[ "$ARCHIVE_NAME" == *.zip ]]; then
+            7z a -tzip "dist/$ARCHIVE_NAME" "./target/$TARGET_TRIPLE/release/$BIN_NAME"
+          else
+            tar -czf "dist/$ARCHIVE_NAME" -C "target/$TARGET_TRIPLE/release" "$BIN_NAME"
+          fi
+          python3 - <<'PY'
+          import hashlib, os
+          arch = os.environ["ARCHIVE_NAME"]
+          p = os.path.join("dist", arch)
+          digest = hashlib.sha256(open(p, "rb").read()).hexdigest()
+          with open(p + ".sha256", "w", encoding="utf-8") as f:
+              f.write(f"{digest}  {arch}\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.label }}
+          path: dist/*
+
+  build-python-wheels:
+    name: Build Python Wheels (maturin - ${{ matrix.os }})
+    needs: verify-before-release
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_npm != true
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NASM on Windows (required by aws-lc-sys)
+        if: runner.os == 'Windows'
+        run: choco install nasm -y
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/crypshift-py
+          args: --release --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: crates/crypshift-py/dist/*
+
+  build-nodejs-prebuilds:
+    name: Build Node.js Native Addon (${{ matrix.platform_tag }})
+    needs: verify-before-release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform_tag: linux-x64
+            lib_file: libcrypshift_node.so
+          - os: ubuntu-24.04-arm
+            platform_tag: linux-arm64
+            lib_file: libcrypshift_node.so
+          - os: macos-latest
+            platform_tag: darwin-arm64
+            lib_file: libcrypshift_node.dylib
+          - os: windows-latest
+            platform_tag: win32-x64
+            lib_file: crypshift_node.dll
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux CMake/Clang prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libclang-dev
+      - name: Install NASM on Windows (required by aws-lc-sys)
+        if: runner.os == 'Windows'
+        run: choco install nasm -y
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build crypshift-node and smoke-test prebuild
+        shell: bash
+        env:
+          PLATFORM_TAG: ${{ matrix.platform_tag }}
+          LIB_FILE: ${{ matrix.lib_file }}
+        run: |
+          set -euo pipefail
+          cargo build --release -p crypshift-node
+          mkdir -p bindings/node/prebuilds
+          cp "target/release/$LIB_FILE" "bindings/node/prebuilds/crypshift.$PLATFORM_TAG.node"
+          node bindings/node/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: node-prebuild-${{ matrix.platform_tag }}
+          path: bindings/node/prebuilds/crypshift.${{ matrix.platform_tag }}.node
+
+  publish-release:
+    name: Attest Provenance & Publish GitHub Release
+    needs: [build-cli-artifacts, build-python-wheels, build-nodejs-prebuilds]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Download CLI and Python wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "{cli-*,wheels-*}"
+          path: artifacts
+          merge-multiple: true
+      - name: Download Node.js multi-platform prebuilds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "node-prebuild-*"
+          path: bindings/node/prebuilds
+          merge-multiple: true
+      - name: Pack @crypshift/node npm tarball into release artifacts
+        run: |
+          set -euo pipefail
+          (cd bindings/node && npm pack --pack-destination ../../artifacts)
+      - name: Generate SLSA Build Provenance Attestations for Release Artifacts
+        uses: actions/attest-build-provenance@v2
+        continue-on-error: true
+        with:
+          subject-path: "artifacts/*"
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*
+
+  publish-crates-io:
+    name: Publish Rust Crates to crates.io
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build prerequisites for cargo publish verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libclang-dev
+      - name: Publish workspace crates in topological order to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRY_TOKEN not set; skipping crates.io publish."
+            exit 0
+          fi
+          VER="${GITHUB_REF_NAME#v}"
+          CRATES=(
+            crypshift-core
+            crypshift-policy
+            crypshift-cli
+            crypshift-wasm
+            crypshift-kms
+            crypshift-control-plane
+          )
+          for CRATE in "${CRATES[@]}"; do
+            if curl -sf -A "crypshift-ci/${VER}" "https://crates.io/api/v1/crates/${CRATE}/${VER}" >/dev/null; then
+              echo "${CRATE}@${VER} already published on crates.io; skipping."
+              continue
+            fi
+            ATTEMPT=1
+            while true; do
+              echo "Publishing ${CRATE}@${VER} (attempt ${ATTEMPT})..."
+              set +e
+              cargo publish -p "${CRATE}" --locked 2>&1 | tee /tmp/cargo_publish.log
+              RC=${PIPESTATUS[0]}
+              set -e
+              if [ "${RC}" -eq 0 ]; then
+                echo "Published ${CRATE}@${VER} to crates.io."
+                sleep 20
+                break
+              fi
+              if grep -qiE "already uploaded|already exists" /tmp/cargo_publish.log; then
+                echo "${CRATE}@${VER} already exists on crates.io; continuing."
+                break
+              fi
+              if [ "${ATTEMPT}" -ge 8 ]; then
+                echo "Failed to publish ${CRATE}@${VER} after ${ATTEMPT} attempts."
+                exit "${RC}"
+              fi
+              if grep -qiE "429|too many crates|rate limit" /tmp/cargo_publish.log; then
+                echo "crates.io rate limit reached; waiting 150s before retry..."
+                sleep 150
+              elif grep -qiE "no matching package named" /tmp/cargo_publish.log; then
+                echo "Waiting 20s for crates.io sparse index propagation..."
+                sleep 20
+              else
+                exit "${RC}"
+              fi
+              ATTEMPT=$((ATTEMPT + 1))
+            done
+          done
+
+  publish-pypi:
+    name: Publish Python Wheels to PyPI
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download Python wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "wheels-*"
+          path: artifacts
+          merge-multiple: true
+      - name: Upload wheels to PyPI
+        env:
+          MATURIN_PYPI_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MATURIN_PYPI_TOKEN:-}" ]; then
+            echo "PYPI_API_TOKEN not set; skipping PyPI upload."
+            exit 0
+          fi
+          python -m pip install --upgrade pip maturin
+          maturin upload --non-interactive --skip-existing artifacts/*.whl
+
+  publish-npm:
+    name: Publish @crypshift/node to npm
+    needs: [build-nodejs-prebuilds]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_npm == true)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+      - name: Download Node.js multi-platform prebuilds
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "node-prebuild-*"
+          path: bindings/node/prebuilds
+          merge-multiple: true
+      - name: Pack and publish @crypshift/node to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "NPM_TOKEN not set; skipping npm publish."
+            exit 0
+          fi
+          VER="$(node -p "require('./bindings/node/package.json').version")"
+          if curl -sf "https://registry.npmjs.org/@crypshift%2fnode/${VER}" >/dev/null; then
+            echo "@crypshift/node@${VER} already published on npm; skipping."
+            exit 0
+          fi
+          (cd bindings/node && npm pack --pack-destination ../../)
+          npm publish crypshift-node-*.tgz --access public
