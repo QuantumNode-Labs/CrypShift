@@ -55,11 +55,24 @@ CrypShift decouples application code from hardcoded cryptographic algorithms thr
 
 ---
 
-## Installation
+## Installation & Official Package Registries
+
+| Ecosystem | Package | Registry Link | Install Command |
+| :--- | :--- | :--- | :--- |
+| **Rust (Policy & Migration SDK)** | `crypshift-policy` | [crates.io/crates/crypshift-policy](https://crates.io/crates/crypshift-policy) | `cargo add crypshift-policy` |
+| **Rust (Cryptographic Core)** | `crypshift-core` | [crates.io/crates/crypshift-core](https://crates.io/crates/crypshift-core) | `cargo add crypshift-core` |
+| **Rust (Cloud KMS & PKCS#11 HSM)** | `crypshift-kms` | [crates.io/crates/crypshift-kms](https://crates.io/crates/crypshift-kms) | `cargo add crypshift-kms` |
+| **Rust (DevSecOps CLI)** | `crypshift-cli` | [crates.io/crates/crypshift-cli](https://crates.io/crates/crypshift-cli) | `cargo install crypshift-cli` |
+| **Rust (Control Plane & Dashboard)** | `crypshift-control-plane` | [crates.io/crates/crypshift-control-plane](https://crates.io/crates/crypshift-control-plane) | `cargo install crypshift-control-plane` |
+| **Rust / WebAssembly** | `crypshift-wasm` | [crates.io/crates/crypshift-wasm](https://crates.io/crates/crypshift-wasm) | `cargo add crypshift-wasm` |
+| **Python 3.9+** | `crypshift` | [pypi.org/project/crypshift](https://pypi.org/project/crypshift/) | `pip install crypshift` |
+| **Node.js 18+ / TypeScript** | `@crypshift/node` | [npmjs.com/package/@crypshift/node](https://www.npmjs.com/package/@crypshift/node) | `npm install @crypshift/node` |
+| **Go (`cgo`)** | `bindings/go` | [github.com/QuantumNode-Labs/CrypShift/bindings/go](https://github.com/QuantumNode-Labs/CrypShift/tree/v0.2.0/bindings/go) | `go get github.com/QuantumNode-Labs/CrypShift/bindings/go@v0.2.0` |
+| **CLI Binaries & SLSA Attestations** | `v0.2.0` | [GitHub Releases](https://github.com/QuantumNode-Labs/CrypShift/releases/tag/v0.2.0) | Precompiled Linux, macOS & Windows archives |
 
 ```bash
-# Rust SDK, KMS/HSM connectors, Control Plane & DevSecOps CLI (crates.io)
-cargo add crypshift-policy crypshift-core
+# Rust SDK, KMS/HSM connectors & DevSecOps CLI (crates.io)
+cargo add crypshift-policy
 cargo add crypshift-kms            # Optional: Cloud KMS & OASIS PKCS#11 v2.40 HSM custody
 cargo install crypshift-cli        # Installs the `crypshift` CLI binary
 
