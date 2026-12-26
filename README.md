@@ -234,6 +234,18 @@ Integrate directly into GitHub Actions via [action.yml](action.yml):
 
 ## Assurance, Verification & Benchmarks
 
+### Cryptographic Provenance & Standards Conformance
+
+CrypShift implements **zero custom lattice, elliptic-curve, or symmetric arithmetic**. All underlying cryptographic primitives delegate to established, independently maintained implementations and are continuously cross-verified in CI:
+
+* **Production Cryptographic Backends:**
+  * **AWS-LC (`aws-lc-rs`):** Amazon Web Services' `libcrypto` implementation (derived from BoringSSL), providing high-performance C/assembly `ML-KEM`, `ML-DSA`, `X25519`, `Ed25519`, `AES-256-GCM`, `ChaCha20-Poly1305`, and an opt-in **NIST FIPS 140-3** validated module path (`--features fips`).
+  * **RustCrypto & dalek-cryptography:** Pure-Rust `ml-kem` (FIPS 203), `ml-dsa` (FIPS 204), `x25519-dalek`, `ed25519-dalek`, `aes-gcm`, `chacha20poly1305`, `sha3`, `sha2`, and `hkdf`, paired with `zeroize` and `subtle`.
+  * **Hybrid Constructions:** Hybrid KEM key derivation implements the full-transcript **Giacon-Heuer-Poettering (GHP)** `SHA3-256` combiner (`draft-irtf-cfrg-hybrid-kems`), and hybrid signatures enforce non-short-circuiting dual `AND` verification.
+* **Official NIST FIPS 203 / 204 & C2SP Wycheproof Vectors:** Both `AwsLcBackend` and `RustCryptoBackend` execute the official Google / C2SP Wycheproof test vectors for `ML-KEM-768/1024` and `ML-DSA-65/87` ([crates/crypshift-verify/tests/wycheproof_nist_vectors.rs](crates/crypshift-verify/tests/wycheproof_nist_vectors.rs)), validating non-reduced moduli, malformed public/secret keys, mutated signatures, and implicit rejection.
+* **Cross-Backend Differential Testing:** Property-based (`proptest`) and coverage-guided `libFuzzer + AddressSanitizer` suites verify bidirectional equivalence -- every envelope sealed or payload signed by `AWS-LC` must decrypt and verify bit-for-bit under `RustCrypto`, and vice versa.
+* **External Reference & C-ABI Conformance:** Generated `X.509 v3` chains are validated against the system `openssl verify` CLI; OASIS PKCS#11 v2.40 HSM custody (`cryptoki`) is tested live over C-ABI against `libsofthsm2.so`; `crypshift-ffi` pointer lifetimes are checked under `Miri`; and secret-handling hot paths are gated by `dudect` Welch *t*-test timing analysis.
+
 ```bash
 # Full workspace verification (unit, CLI E2E, C2SP Wycheproof on both backends, KATs, adversarial, proptest)
 RUSTFLAGS="-D warnings" cargo test --workspace
