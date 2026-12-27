@@ -71,14 +71,51 @@ jobs:
           /tmp/ci_ffi_test
 
   wasm-build-check:
-    name: Pure-Rust WebAssembly Target Check
+    name: Pure-Rust Policy & Optimized WebAssembly (<1 MiB) Gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Add wasm32-unknown-unknown target and check crypshift-wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Verify pure-Rust crypshift-policy fallback without backend-aws-lc
         run: |
+          cargo test -p crypshift-core --no-default-features --features backend-rustcrypto
+          cargo test -p crypshift-policy --no-default-features --features pure-rust --lib
+      - name: Build optimized crypshift-wasm (<1 MiB with wasm-opt -Oz) and run Node.js smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen
           rustup target add wasm32-unknown-unknown
-          RUSTFLAGS='-D warnings --cfg getrandom_backend="wasm_js"' cargo check -p crypshift-wasm --target wasm32-unknown-unknown
+          WB_VER="$(awk '/^name = "wasm-bindgen"$/{getline; gsub(/"/, "", $3); print $3; exit}' Cargo.lock)"
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WB_VER}/wasm-bindgen-${WB_VER}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C /tmp
+          export PATH="/tmp/wasm-bindgen-${WB_VER}-x86_64-unknown-linux-musl:$PATH"
+          RUSTFLAGS='-D warnings --cfg getrandom_backend="wasm_js"' \
+            cargo build --profile wasm-release -p crypshift-wasm --target wasm32-unknown-unknown
+          mkdir -p /tmp/crypshift_wasm_pkg
+          wasm-bindgen --target nodejs --remove-name-section --remove-producers-section \
+            --out-dir /tmp/crypshift_wasm_pkg \
+            target/wasm32-unknown-unknown/wasm-release/crypshift_wasm.wasm
+          wasm-opt -Oz --converge --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+            --strip-debug --strip-producers \
+            /tmp/crypshift_wasm_pkg/crypshift_wasm_bg.wasm \
+            -o /tmp/crypshift_wasm_pkg/crypshift_wasm_bg.wasm
+          WASM_BYTES="$(wc -c < /tmp/crypshift_wasm_pkg/crypshift_wasm_bg.wasm)"
+          echo "Optimized crypshift_wasm_bg.wasm size: ${WASM_BYTES} bytes"
+          test "$WASM_BYTES" -lt 1048576
+          node -e '
+            const wasm = require("/tmp/crypshift_wasm_pkg/crypshift_wasm.js");
+            const eng = new wasm.WasmPolicyEngine();
+            const ks = new wasm.WasmKemKeySet();
+            ks.generate_and_set_primary(eng);
+            const aad = Buffer.from("ci-wasm-gate");
+            const pt = Buffer.from("CrypShift <1MiB WASM PQC Verified");
+            const env = eng.seal_envelope_with_keyset(ks, aad, pt);
+            const out = Buffer.from(eng.open_envelope_with_keyset(ks, aad, env));
+            if (!out.equals(pt)) throw new Error("WASM roundtrip mismatch");
+            console.log("Node.js <1MiB WASM smoke test OK");
+          '
 
   go-cgo-race-tests:
     name: Go cgo Bindings (-race)
