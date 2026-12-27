@@ -20,7 +20,7 @@ use crypshift_policy::{
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -375,31 +375,13 @@ impl ControlPlaneServer {
         let Some(ref path) = self.persistence_path else {
             return Ok(());
         };
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
         let snapshot = PersistedStateRef {
             next_sequence,
             latest_bundle,
             fleet_nodes,
         };
         let bytes = serde_json::to_vec_pretty(&snapshot)?;
-        let mut tmp_os = path.as_os_str().to_os_string();
-        tmp_os.push(".tmp");
-        let tmp_path = PathBuf::from(tmp_os);
-        {
-            let mut file = File::create(&tmp_path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                file.set_permissions(fs::Permissions::from_mode(0o600))?;
-            }
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-        }
-        fs::rename(&tmp_path, path)?;
+        crypshift_core::atomic_write_0600(path, &bytes)?;
         Ok(())
     }
 

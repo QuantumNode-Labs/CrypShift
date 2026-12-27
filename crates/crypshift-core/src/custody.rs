@@ -315,31 +315,8 @@ impl PersistentSealedVault {
             entries,
         };
         let encoded = serde_json::to_vec_pretty(&record).map_err(|_| CryptoError::BackendFailure)?;
-
-        if let Some(parent) = self.path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent).map_err(|_| CryptoError::BackendFailure)?;
-            }
-        }
-        let mut tmp_os = self.path.as_os_str().to_os_string();
-        tmp_os.push(".tmp");
-        let tmp_path = PathBuf::from(tmp_os);
-        {
-            use std::io::Write;
-            let mut file =
-                std::fs::File::create(&tmp_path).map_err(|_| CryptoError::BackendFailure)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let perms = std::fs::Permissions::from_mode(0o600);
-                file.set_permissions(perms)
-                    .map_err(|_| CryptoError::BackendFailure)?;
-            }
-            file.write_all(&encoded)
-                .map_err(|_| CryptoError::BackendFailure)?;
-            file.sync_all().map_err(|_| CryptoError::BackendFailure)?;
-        }
-        std::fs::rename(&tmp_path, &self.path).map_err(|_| CryptoError::BackendFailure)?;
+        crate::fs_atomic::atomic_write_0600(&self.path, &encoded)
+            .map_err(|_| CryptoError::BackendFailure)?;
         Ok(())
     }
 }

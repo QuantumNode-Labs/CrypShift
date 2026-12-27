@@ -466,7 +466,7 @@ pub fn execute_file_seal(args: &[String], kek: &[u8; 32]) -> Result<String, Stri
 
     match seal_res {
         Ok(bytes) => {
-            if let Err(e) = fs::rename(&tmp_path, out_path) {
+            if let Err(e) = crypshift_core::atomic_rename_and_sync(&tmp_path, out_path) {
                 let _ = fs::remove_file(&tmp_path);
                 return Err(format!("failed to finalize '{}': {e}", out_path.display()));
             }
@@ -511,7 +511,7 @@ pub fn execute_file_open(args: &[String], kek: &[u8; 32]) -> Result<String, Stri
 
     match open_res {
         Ok(bytes) => {
-            if let Err(e) = fs::rename(&tmp_path, out_path) {
+            if let Err(e) = crypshift_core::atomic_rename_and_sync(&tmp_path, out_path) {
                 let _ = fs::remove_file(&tmp_path);
                 return Err(format!("failed to finalize '{}': {e}", out_path.display()));
             }
@@ -551,7 +551,7 @@ pub fn execute_file_sign(args: &[String], kek: &[u8; 32]) -> Result<String, Stri
         return Err(format!("failed to write signature '{}': {e}", out_path.display()));
     }
     drop(tmp_file);
-    if let Err(e) = fs::rename(&tmp_path, out_path) {
+    if let Err(e) = crypshift_core::atomic_rename_and_sync(&tmp_path, out_path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(format!("failed to finalize signature '{}': {e}", out_path.display()));
     }

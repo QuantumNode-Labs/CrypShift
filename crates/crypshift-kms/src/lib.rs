@@ -30,8 +30,7 @@ use crypshift_core::{
 };
 use crypshift_policy::{KemKeySet, PolicyError};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use zeroize::Zeroize;
@@ -46,28 +45,11 @@ struct WrappedKekEnvelope {
 }
 
 fn stage_atomic_0600_temp_file(target_path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    if let Some(parent) = target_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
-    let mut tmp_os = target_path.as_os_str().to_os_string();
-    tmp_os.push(".tmp");
-    let tmp_path = PathBuf::from(tmp_os);
-    let mut file = File::create(&tmp_path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    Ok(tmp_path)
+    crypshift_core::stage_atomic_0600(target_path, bytes)
 }
 
 fn write_atomic_0600(target_path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp_path = stage_atomic_0600_temp_file(target_path, bytes)?;
-    fs::rename(&tmp_path, target_path)
+    crypshift_core::atomic_write_0600(target_path, bytes)
 }
 
 /// @notice `PersistentSealedVault` bound to a remote Cloud KMS or hardware HSM via `KmsWrapPort`.
@@ -188,7 +170,10 @@ pub fn save_kem_keyset_with_kms(
         let _ = fs::remove_file(&staged_env);
         return Err(e);
     }
-    fs::rename(&staged_env, &envelope_path)?;
+    if let Err(e) = crypshift_core::atomic_rename_and_sync(&staged_env, &envelope_path) {
+        let _ = fs::remove_file(&staged_env);
+        return Err(PolicyError::Io(e));
+    }
     Ok(())
 }
 

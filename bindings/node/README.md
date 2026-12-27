@@ -162,3 +162,4 @@ const appliedSeq = engine.reloadSignedBundle(signedBundle, trustBundleJson, now)
 
 Dual-licensed under **MIT** or **Apache-2.0**, at your option.
 Copyright (c) 2026 [QuantumNode Labs](https://quantumnode.com.co) (`contact@quantumnode.com.co`).
+

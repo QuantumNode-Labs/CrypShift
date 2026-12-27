@@ -10,12 +10,14 @@ pub mod backends;
 pub mod combiner;
 pub mod custody;
 pub mod error;
+pub mod fs_atomic;
 pub mod legacy;
 pub mod ports;
 pub mod secret;
 pub mod suite;
 
 pub use backends::{BackendKind, resolve_backend};
+pub use fs_atomic::{atomic_rename_and_sync, atomic_write_0600, stage_atomic_0600, sync_parent_dir};
 pub use combiner::{
     HYBRID_SIG_REPRESENTATIVE_LEN, combine_classical_kem_secret, combine_hybrid_kem_secret,
     combine_pure_pqc_kem_secret, compute_hybrid_sig_representative, derive_aead_key,

@@ -193,6 +193,8 @@ impl CryptoPolicy {
             return Err(PolicyError::InvalidNistLevel(self.minimum_nist_level));
         }
 
+        self.backend = self.backend.normalize_for_compiled_targets()?;
+
         if self.aead.allowed_decryption_ciphers.is_empty() {
             self.aead
                 .allowed_decryption_ciphers
@@ -333,5 +335,62 @@ impl ValidatedPolicy {
     #[must_use]
     pub fn allows_aead(&self, suite: AeadSuite) -> bool {
         self.0.aead.allowed_decryption_ciphers.contains(&suite)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::PolicyEngine;
+
+    const YAML_WITHOUT_BACKEND_FIELD: &str = r#"
+version: "1.0"
+policy_id: "omitted-backend-yaml-test"
+minimum_nist_level: 3
+require_hybrid: true
+kem:
+  active_suite: "x25519-mlkem768"
+  allowed_decapsulation_suites:
+    - "x25519-mlkem768"
+signature:
+  active_suite: "ed25519-mldsa65"
+  allowed_verification_suites:
+    - "ed25519-mldsa65"
+aead:
+  active_cipher: "aes-256-gcm"
+"#;
+
+    #[test]
+    fn yaml_without_backend_loads_and_executes_under_current_feature_set() {
+        let validated =
+            ValidatedPolicy::from_yaml_str(YAML_WITHOUT_BACKEND_FIELD).expect("valid yaml");
+
+        #[cfg(not(feature = "pure-rust"))]
+        let _ = &validated;
+
+        let engine = PolicyEngine::new(validated).expect("engine initializes");
+        let (pk, sk) = engine.generate_kem_keypair().expect("kem keygen");
+        let env = engine
+            .seal_envelope(&pk, b"omitted-backend-aad", b"pure-or-native-payload")
+            .expect("seal");
+        let pt = engine
+            .open_envelope(sk.as_slice(), b"omitted-backend-aad", &env)
+            .expect("open");
+        assert_eq!(pt.as_slice(), b"pure-or-native-payload");
+
+        if BackendKind::AwsLc.resolve_effective().is_err() {
+            // Single-backend pure-Rust build: Auto must normalize to RustCrypto and AwsLc must fail Shift-Left.
+            let v = ValidatedPolicy::from_yaml_str(YAML_WITHOUT_BACKEND_FIELD).expect("valid");
+            assert_eq!(v.as_policy().backend, BackendKind::RustCrypto);
+            assert_eq!(engine.backend_name().expect("name"), "rustcrypto");
+
+            let aws_yaml = format!("backend: \"aws-lc\"\n{YAML_WITHOUT_BACKEND_FIELD}");
+            let err = ValidatedPolicy::from_yaml_str(&aws_yaml)
+                .expect_err("Shift-Left must reject unavailable aws-lc backend in pure-rust build");
+            assert!(
+                err.to_string().contains("backend-aws-lc"),
+                "unexpected error: {err}"
+            );
+        }
     }
 }

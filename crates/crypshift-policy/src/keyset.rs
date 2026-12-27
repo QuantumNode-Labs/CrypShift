@@ -563,28 +563,8 @@ impl KemKeySet {
         kek: &SecretBytes<32>,
         backend: &dyn CryptoBackend,
     ) -> Result<(), PolicyError> {
-        use std::io::Write;
-        let path = path.as_ref();
         let sealed = self.to_sealed_bytes(kek, backend)?;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
-        }
-        let mut tmp_os = path.as_os_str().to_os_string();
-        tmp_os.push(".tmp");
-        let tmp_path = std::path::PathBuf::from(tmp_os);
-        {
-            let mut file = fs::File::create(&tmp_path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                file.set_permissions(fs::Permissions::from_mode(0o600))?;
-            }
-            file.write_all(&sealed)?;
-            file.sync_all()?;
-        }
-        fs::rename(&tmp_path, path)?;
+        crypshift_core::atomic_write_0600(path.as_ref(), &sealed)?;
         Ok(())
     }
 
