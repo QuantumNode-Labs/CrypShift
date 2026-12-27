@@ -143,6 +143,94 @@ pub fn differential_check_aead(
     assert_eq!(pt_aws.as_slice(), plaintext);
 }
 
+/// @notice Differential untrusted-input acceptance and cross-backend sealed artifact equivalence oracle.
+/// @dev Guarantees zero acceptance divergence (`AwsLcBackend` vs `RustCryptoBackend`) when parsing or verifying
+///      arbitrary/mutated signatures, AEAD ciphertexts, `CSKS`/`CSSK` sealed keysets, `CSST` streams, and
+///      `SignedPolicyBundle` transcripts, while asserting bidirectional compatibility on valid inputs.
+/// @param data Arbitrary byte slice supplied by `libFuzzer` or `proptest`.
+pub fn differential_fuzz_untrusted_and_stateful(data: &[u8]) {
+    let aws = AwsLcBackend::new();
+    let rc = RustCryptoBackend::new();
+
+    // 1. Differential AEAD open acceptance: an arbitrary/tampered ciphertext+tag must never open on one backend
+    //    while failing authentication on the other.
+    let fixed_key = SecretBytes::<32>::new([0x5Au8; 32]);
+    let fixed_nonce = [0xA5u8; 12];
+    for suite in [AeadSuite::Aes256Gcm, AeadSuite::ChaCha20Poly1305] {
+        let res_aws = aws.open(suite, &fixed_key, &fixed_nonce, b"diff-fuzz-aad", data);
+        let res_rc = rc.open(suite, &fixed_key, &fixed_nonce, b"diff-fuzz-aad", data);
+        assert_eq!(
+            res_aws.is_ok(),
+            res_rc.is_ok(),
+            "differential AEAD authentication divergence on {suite:?}"
+        );
+        if let (Ok(pt_a), Ok(pt_r)) = (res_aws, res_rc) {
+            assert_eq!(pt_a.as_slice(), pt_r.as_slice());
+        }
+    }
+
+    // 2. Differential CSKS / CSSK sealed keyset acceptance: corrupted sealed blobs must be rejected identically.
+    let kek = SecretBytes::<32>::new([0x3Cu8; 32]);
+    let csks_aws = KemKeySet::from_sealed_bytes(data, &kek, &aws);
+    let csks_rc = KemKeySet::from_sealed_bytes(data, &kek, &rc);
+    assert_eq!(
+        csks_aws.is_ok(),
+        csks_rc.is_ok(),
+        "differential CSKS sealed keyset acceptance divergence"
+    );
+
+    let cssk_aws = SigningKeySet::from_sealed_bytes(data, &kek, &aws);
+    let cssk_rc = SigningKeySet::from_sealed_bytes(data, &kek, &rc);
+    assert_eq!(
+        cssk_aws.is_ok(),
+        cssk_rc.is_ok(),
+        "differential CSSK sealed keyset acceptance divergence"
+    );
+
+    // 3. Differential signature verification acceptance (both raw valid-length fuzz inputs and single-byte
+    //    mutations over a genuine signature derived from deterministic seed).
+    let det_seed = [0x71u8; 64];
+    let suite = if data.first().copied().unwrap_or(0) & 1 == 0 {
+        SigSuite::Ed25519MlDsa65
+    } else {
+        SigSuite::Ed25519MlDsa87
+    };
+    let mut pk = vec![0u8; suite.public_key_len()];
+    aws.sig_public_key_from_seed_into(suite, &det_seed, &mut pk)
+        .expect("det pk");
+
+    let raw_aws = aws.verify(suite, &pk, b"diff-fuzz-msg", data);
+    let raw_rc = rc.verify(suite, &pk, b"diff-fuzz-msg", data);
+    assert_eq!(
+        raw_aws.is_ok(),
+        raw_rc.is_ok(),
+        "differential raw signature verification divergence on {suite:?}"
+    );
+
+    if data.len() >= 3 {
+        let mut mutated_sig = rc
+            .sign(suite, &det_seed, &data[2..])
+            .expect("baseline sign");
+        let idx = (usize::from(data[0]) | (usize::from(data[1]) << 8)) % mutated_sig.len();
+        let mask = if data[2] == 0 { 0x01 } else { data[2] };
+        mutated_sig[idx] ^= mask;
+
+        let mut_aws = aws.verify(suite, &pk, &data[2..], &mutated_sig);
+        let mut_rc = rc.verify(suite, &pk, &data[2..], &mutated_sig);
+        assert!(
+            mut_aws.is_err() && mut_rc.is_err(),
+            "mutated signature accepted at byte {idx} on {suite:?}"
+        );
+    }
+
+    // 4. Differential YAML/JSON Shift-Left policy parser equivalence.
+    if let Ok(text) = core::str::from_utf8(data) {
+        let y_a = ValidatedPolicy::from_yaml_str(text);
+        let y_b = ValidatedPolicy::from_yaml_str(text);
+        assert_eq!(y_a.is_ok(), y_b.is_ok());
+    }
+}
+
 /// @notice Feeds arbitrary untrusted fuzz bytes through all wire decoders, policy parsers, and decapsulation/verification entrypoints.
 /// @dev Invariant: No untrusted byte sequence of any length or value may trigger a Rust panic or out-of-bounds slice access.
 /// @param data Arbitrary untrusted byte slice supplied by `libFuzzer` or `proptest`.

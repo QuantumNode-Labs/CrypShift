@@ -6,7 +6,10 @@
 #![no_main]
 
 use crypshift_core::{AeadSuite, SigSuite};
-use crypshift_verify::{differential_check_aead, differential_check_hybrid_signature};
+use crypshift_verify::{
+    differential_check_aead, differential_check_hybrid_signature,
+    differential_fuzz_untrusted_and_stateful,
+};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -43,4 +46,5 @@ fuzz_target!(|data: &[u8]| {
         AeadSuite::ChaCha20Poly1305
     };
     differential_check_aead(aead_suite, key, nonce, &seed_buf[44..64], payload);
+    differential_fuzz_untrusted_and_stateful(data);
 });
