@@ -10,7 +10,7 @@
 
 **Shift-Left Post-Quantum Crypto-Agility & Zero-Downtime Migration SDK** (`MIT OR Apache-2.0`) engineered in memory-safe Rust (`#![forbid(unsafe_code)]`) with native wire-compatible SDKs for **Rust, Python, Node.js / TypeScript, Go, C/C++, and WebAssembly**.
 
-> **Maturity Notice:** CrypShift is **Pre-1.0 (`v0.2.0`)** and has **not yet undergone an independent third-party cryptographic audit**. Review [docs/AUDIT_READINESS.md](docs/AUDIT_READINESS.md) prior to deployment in regulated workloads.
+> **Maturity Notice:** CrypShift is **Pre-1.0 (`v0.2.1`)** and has **not yet undergone an independent third-party cryptographic audit**. Review [docs/AUDIT_READINESS.md](docs/AUDIT_READINESS.md) prior to deployment in regulated workloads.
 
 ---
 
@@ -67,8 +67,8 @@ CrypShift decouples application code from hardcoded cryptographic algorithms thr
 | **Rust / WebAssembly** | `crypshift-wasm` | [crates.io/crates/crypshift-wasm](https://crates.io/crates/crypshift-wasm) | `cargo add crypshift-wasm` |
 | **Python 3.9+** | `crypshift` | [pypi.org/project/crypshift](https://pypi.org/project/crypshift/) | `pip install crypshift` |
 | **Node.js 18+ / TypeScript** | `@crypshift/node` | [npmjs.com/package/@crypshift/node](https://www.npmjs.com/package/@crypshift/node) | `npm install @crypshift/node` |
-| **Go (`cgo`)** | `bindings/go` | [github.com/QuantumNode-Labs/CrypShift/bindings/go](https://github.com/QuantumNode-Labs/CrypShift/tree/v0.2.0/bindings/go) | `go get github.com/QuantumNode-Labs/CrypShift/bindings/go@v0.2.0` |
-| **CLI Binaries & SLSA Attestations** | `v0.2.0` | [GitHub Releases](https://github.com/QuantumNode-Labs/CrypShift/releases/tag/v0.2.0) | Precompiled Linux, macOS & Windows archives |
+| **Go (`cgo`)** | `bindings/go` | [github.com/QuantumNode-Labs/CrypShift/bindings/go](https://github.com/QuantumNode-Labs/CrypShift/tree/v0.2.1/bindings/go) | `go get github.com/QuantumNode-Labs/CrypShift/bindings/go@v0.2.1` |
+| **CLI Binaries & SLSA Attestations** | `v0.2.1` | [GitHub Releases](https://github.com/QuantumNode-Labs/CrypShift/releases/tag/v0.2.1) | Precompiled Linux, macOS & Windows archives |
 
 ```bash
 # Rust SDK, KMS/HSM connectors & DevSecOps CLI (crates.io)
@@ -83,7 +83,7 @@ pip install crypshift
 npm install @crypshift/node
 
 # Go SDK (requires libcrypshift_ffi shared library from GitHub Releases or cargo build -p crypshift-ffi --release)
-go get github.com/QuantumNode-Labs/CrypShift/bindings/go@v0.2.0
+go get github.com/QuantumNode-Labs/CrypShift/bindings/go@v0.2.1
 ```
 
 ---
@@ -204,7 +204,7 @@ Integrate directly into GitHub Actions via [action.yml](action.yml):
 
 ```yaml
 - name: CrypShift PQC Policy Gate & Quantum Debt Scan
-  uses: QuantumNode-Labs/CrypShift@v0.2.0
+  uses: QuantumNode-Labs/CrypShift@v0.2.1
   with:
     policy: policies/default-hybrid-l3.yaml
     scan-path: .

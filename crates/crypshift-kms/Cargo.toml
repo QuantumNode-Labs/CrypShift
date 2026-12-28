@@ -15,8 +15,8 @@ workspace = true
 
 [dependencies]
 cryptoki = "0.12.1"
-crypshift-core = { path = "../crypshift-core", version = "0.2.0" }
-crypshift-policy = { path = "../crypshift-policy", version = "0.2.0" }
+crypshift-core = { path = "../crypshift-core", version = "0.2.1" }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.1" }
 getrandom.workspace = true
 hmac = "0.12"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

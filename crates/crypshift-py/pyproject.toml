@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "crypshift"
-version = "0.2.0"
+version = "0.2.1"
 description = "Shift-Left Post-Quantum Crypto-Agility SDK with strict zeroization and hybrid-by-default PQC"
 readme = "../../README.md"
 requires-python = ">=3.9"

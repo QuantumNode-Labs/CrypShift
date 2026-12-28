@@ -19,7 +19,7 @@ pure-rust = ["crypshift-core/backend-rustcrypto"]
 wasm = ["crypshift-core/wasm", "getrandom/js"]
 
 [dependencies]
-crypshift-core = { path = "../crypshift-core", version = "0.2.0", default-features = false }
+crypshift-core = { path = "../crypshift-core", version = "0.2.1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
