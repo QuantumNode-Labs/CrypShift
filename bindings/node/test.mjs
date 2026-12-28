@@ -92,6 +92,25 @@ assert.equal(verifiedTok.keyId, sigKid1);
 assert.throws(() =>
   engine.verifyTokenWithTrustBundle(bundleJson, pqcToken, { nowUnix: 1900003601 }),
 );
+// Clock skew tolerance + strict IEEE-754 MAX_SAFE_INTEGER / integer boundary validation
+const skewedTok = engine.verifyTokenWithTrustBundle(bundleJson, pqcToken, {
+  nowUnix: 1900003604,
+  expectedIssuer: "https://idp.example",
+  expectedAudience: "orders-api",
+  clockSkewSecs: 5,
+});
+assert.deepEqual(skewedTok.payload, tokenClaims);
+assert.throws(() =>
+  engine.verifyTokenWithTrustBundle(bundleJson, pqcToken, { nowUnix: 1900003605, clockSkewSecs: 5 }),
+);
+for (const badNum of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5, Number.MAX_SAFE_INTEGER + 2]) {
+  assert.throws(() =>
+    engine.verifyTokenWithTrustBundle(bundleJson, pqcToken, { nowUnix: 1900000000, clockSkewSecs: badNum }),
+  );
+  assert.throws(() =>
+    engine.verifyTokenWithTrustBundle(bundleJson, pqcToken, { nowUnix: badNum }),
+  );
+}
 
 sigKeys.revoke(sigKid1);
 const revokedBundleJson = sigKeys.exportPublicTrustBundleJson();

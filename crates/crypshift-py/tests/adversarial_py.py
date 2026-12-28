@@ -225,6 +225,22 @@ aead:
         self.assertEqual(tok_kid, sig_kid)
         with self.assertRaises(ValueError):
             engine.verify_token_with_trust_bundle(bundle_json, pqc_tok, now_unix=1900003601)
+        # clock_skew_secs=5 accepts +4s drift and rejects +5s boundary
+        skew_payload, skew_suite, skew_kid = engine.verify_token_with_trust_bundle(
+            bundle_json,
+            pqc_tok,
+            now_unix=1900003604,
+            expected_issuer="https://auth.example",
+            expected_audience="payments",
+            clock_skew_secs=5,
+        )
+        self.assertEqual(skew_payload, claims_bytes)
+        self.assertEqual(skew_suite, "ed25519-mldsa87")
+        self.assertEqual(skew_kid, sig_kid)
+        with self.assertRaises(ValueError):
+            engine.verify_token_with_trust_bundle(
+                bundle_json, pqc_tok, now_unix=1900003605, clock_skew_secs=5
+            )
         with self.assertRaises(ValueError):
             engine.verify_token_with_trust_bundle(
                 bundle_json, pqc_tok, now_unix=1900000000, expected_audience="wrong-aud"

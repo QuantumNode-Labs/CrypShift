@@ -15,12 +15,13 @@ use crypshift_core::{
     backends::{awslc::AwsLcBackend, rustcrypto::RustCryptoBackend},
 };
 use crypshift_policy::{
-    EnvelopeHeader, EnvelopeHeaderV2, KemKeySet, PolicyEngine, PublicTrustBundle,
+    CryptoPolicy, EnvelopeHeader, EnvelopeHeaderV2, KemKeySet, PolicyEngine, PublicTrustBundle,
     SignatureHeaderV2, SigningKeySet, StreamHeader, TokenValidationOptions, ValidatedPolicy,
     WireHeader, decode_pkcs8_der, decode_spki_der, inspect_envelope, open_stream, parse_x509_der,
-    verify_compact_token, verify_compact_token_with_trust_bundle,
+    sign_compact_token_with_keyset, verify_compact_token, verify_compact_token_with_trust_bundle,
 };
 use std::io::Cursor;
+use std::sync::Arc;
 
 /// @notice Executes differential verification across `AwsLcBackend` and `RustCryptoBackend` for hybrid signatures.
 /// @dev Asserts bit-for-bit identical public key derivation from `seed` and 4-way cross-backend signature verification.
@@ -229,6 +230,55 @@ pub fn differential_fuzz_untrusted_and_stateful(data: &[u8]) {
         let y_b = ValidatedPolicy::from_yaml_str(text);
         assert_eq!(y_a.is_ok(), y_b.is_ok());
     }
+
+    // 5. Differential compact token clock_skew_secs verification equivalence (both untrusted strings
+    //    and valid tokens with fuzz-derived u64 now/exp/nbf/iat/skew across extremal u64 boundaries).
+    if data.len() >= 16 {
+        let mut now_arr = [0u8; 8];
+        let mut skew_arr = [0u8; 8];
+        now_arr.copy_from_slice(&data[..8]);
+        skew_arr.copy_from_slice(&data[8..16]);
+        let fuzz_now = u64::from_le_bytes(now_arr);
+        let fuzz_skew = u64::from_le_bytes(skew_arr);
+
+        let pol = CryptoPolicy::default_hybrid_l3()
+            .validate()
+            .expect("valid default policy");
+        let eng_aws = PolicyEngine::with_backend(pol.clone(), Arc::new(AwsLcBackend::new()));
+        let eng_rc = PolicyEngine::with_backend(pol, Arc::new(RustCryptoBackend::new()));
+
+        let mut sks = SigningKeySet::new();
+        sks.generate_and_set_primary(&eng_aws).expect("sks gen");
+        let tb = sks.export_public_trust_bundle();
+        let opts = TokenValidationOptions::new()
+            .with_now(fuzz_now)
+            .with_clock_skew(fuzz_skew);
+
+        if let Ok(untrusted_tok) = core::str::from_utf8(&data[16..]) {
+            let u_aws =
+                verify_compact_token_with_trust_bundle(&eng_aws, &tb, untrusted_tok, &opts);
+            let u_rc = verify_compact_token_with_trust_bundle(&eng_rc, &tb, untrusted_tok, &opts);
+            assert_eq!(
+                u_aws.is_ok(),
+                u_rc.is_ok(),
+                "differential untrusted token verification divergence under clock_skew"
+            );
+        }
+
+        let exp = fuzz_now.wrapping_add(u64::from(data[0]));
+        let nbf = fuzz_now.wrapping_sub(u64::from(data[1]));
+        let iat = fuzz_now.wrapping_add(u64::from(data[2]));
+        let claims = format!("{{\"exp\":{exp},\"nbf\":{nbf},\"iat\":{iat}}}");
+        let tok = sign_compact_token_with_keyset(&eng_rc, &sks, claims.as_bytes())
+            .expect("sign fuzz token");
+        let v_aws = verify_compact_token_with_trust_bundle(&eng_aws, &tb, &tok, &opts);
+        let v_rc = verify_compact_token_with_trust_bundle(&eng_rc, &tb, &tok, &opts);
+        assert_eq!(
+            v_aws.is_ok(),
+            v_rc.is_ok(),
+            "differential valid token temporal clock_skew divergence"
+        );
+    }
 }
 
 /// @notice Feeds arbitrary untrusted fuzz bytes through all wire decoders, policy parsers, and decapsulation/verification entrypoints.
@@ -291,8 +341,10 @@ pub fn fuzz_untrusted_enterprise_inputs(data: &[u8]) {
                 let tb = sig_ks.export_public_trust_bundle();
                 let _ = engine.verify_with_trust_bundle(&tb, data, data);
                 if let Ok(as_utf8) = core::str::from_utf8(data) {
+                    let skew = data.first().copied().map_or(0u64, u64::from);
                     let opts = TokenValidationOptions::new()
                         .with_now(1_850_000_000)
+                        .with_clock_skew(skew)
                         .with_issuer("https://fuzz.idp")
                         .with_audience("fuzz-api");
                     let _ = verify_compact_token_with_trust_bundle(&engine, &tb, as_utf8, &opts);
