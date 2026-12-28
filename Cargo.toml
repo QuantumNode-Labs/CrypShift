@@ -48,6 +48,12 @@ proptest = "=1.6.0"
 [profile.release]
 strip = "debuginfo"
 
+[profile.release.package.crypshift-cli]
+strip = "symbols"
+
+[profile.release.package.crypshift-control-plane]
+strip = "symbols"
+
 [profile.release.package.crypshift-wasm]
 opt-level = "z"
 

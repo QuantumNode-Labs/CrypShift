@@ -114,6 +114,12 @@ jobs:
             const env = eng.seal_envelope_with_keyset(ks, aad, pt);
             const out = Buffer.from(eng.open_envelope_with_keyset(ks, aad, env));
             if (!out.equals(pt)) throw new Error("WASM roundtrip mismatch");
+            const sks = new wasm.WasmSigningKeySet();
+            sks.generate_and_set_primary(eng);
+            const tb = sks.export_public_trust_bundle_json();
+            const tok = eng.issue_token_with_keyset(sks, Buffer.from("{\"exp\":1900003600}"));
+            const vpt = Buffer.from(eng.verify_token_with_trust_bundle(tb, tok, 1900003604, undefined, undefined, 5));
+            if (!vpt.toString().includes("1900003600")) throw new Error("WASM clock_skew mismatch");
             console.log("Node.js <1MiB WASM smoke test OK");
           '
 

@@ -546,13 +546,10 @@ impl JsPolicyEngine {
         let aud_holder: Option<String>;
         if let Some(o) = options {
             if let Some(now_f64) = o.now_unix {
-                if !now_f64.is_finite() || now_f64 < 0.0 || now_f64 > (u64::MAX as f64) {
-                    return Err(Error::new(
-                        Status::InvalidArg,
-                        "nowUnix must be a finite non-negative integer",
-                    ));
-                }
-                opts = opts.with_now(now_f64 as u64);
+                opts = opts.with_now(parse_js_safe_u64(now_f64, "nowUnix")?);
+            }
+            if let Some(skew_f64) = o.clock_skew_secs {
+                opts = opts.with_clock_skew(parse_js_safe_u64(skew_f64, "clockSkewSecs")?);
             }
             iss_holder = o.expected_issuer;
             aud_holder = o.expected_audience;
@@ -575,6 +572,19 @@ impl JsPolicyEngine {
     }
 }
 
+/// @notice Maximum exact integer representable in IEEE-754 double precision (`Number.MAX_SAFE_INTEGER = 2^53 - 1`).
+const MAX_JS_SAFE_INT_F64: f64 = 9_007_199_254_740_991.0;
+
+fn parse_js_safe_u64(val: f64, field_name: &str) -> Result<u64> {
+    if !val.is_finite() || val < 0.0 || val > MAX_JS_SAFE_INT_F64 || val.fract() != 0.0 {
+        return Err(Error::new(
+            Status::InvalidArg,
+            format!("{field_name} must be a safe non-negative integer (0..=9007199254740991)"),
+        ));
+    }
+    Ok(val as u64)
+}
+
 /// @title JsTokenValidationOptions
 /// @notice Post-verification temporal and identity claim options for Node.js / TypeScript token verification.
 #[napi(object)]
@@ -586,6 +596,8 @@ pub struct JsTokenValidationOptions {
     pub expected_issuer: Option<String>,
     /// @notice Expected `"aud"` string claim.
     pub expected_audience: Option<String>,
+    /// @notice Permitted clock skew tolerance in seconds for `exp`, `nbf`, and `iat` (`0` by default).
+    pub clock_skew_secs: Option<f64>,
 }
 
 /// @title JsVerifiedToken

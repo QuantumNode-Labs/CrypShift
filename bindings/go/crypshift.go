@@ -519,11 +519,19 @@ func (e *Engine) ReSealFromLegacyRSAOAEP(
 	return takeAndZeroizeBuffer(&outBuf), nil
 }
 
-// TokenValidationOptions specifies optional temporal (exp/nbf/iat) and identity (iss/aud) claim requirements.
+// TokenValidationOptions specifies optional temporal (exp/nbf/iat), clock skew, and identity (iss/aud) claim requirements.
 type TokenValidationOptions struct {
 	NowUnix          *uint64
 	ExpectedIssuer   string
 	ExpectedAudience string
+	ClockSkewSecs    uint64
+}
+
+// VerifiedToken holds the authenticated payload, signature suite identifier, and 16-hex signer KeyID of a verified compact PQC token.
+type VerifiedToken struct {
+	Payload []byte
+	Suite   string
+	KeyID   string
 }
 
 // IssueTokenWithKeySet signs payload into a 3-part URL-safe compact PQC token (CS-PQC+JWT).
@@ -540,8 +548,9 @@ func (e *Engine) IssueTokenWithKeySet(ks *SigningKeySet, payload []byte) (string
 	return string(takeAndZeroizeBuffer(&outBuf)), nil
 }
 
-// VerifyTokenWithTrustBundle verifies a compact PQC token against trustBundleJSON and optional claims.
-func (e *Engine) VerifyTokenWithTrustBundle(trustBundleJSON string, token string, opts *TokenValidationOptions) ([]byte, error) {
+// VerifyTokenWithTrustBundleDetailed verifies a compact PQC token against trustBundleJSON and optional claims
+// (including ClockSkewSecs) and returns the authenticated Payload, verified Suite, and 16-hex KeyID.
+func (e *Engine) VerifyTokenWithTrustBundleDetailed(trustBundleJSON string, token string, opts *TokenValidationOptions) (*VerifiedToken, error) {
 	if e == nil || e.ptr == nil {
 		return nil, ErrNullPointer
 	}
@@ -552,6 +561,7 @@ func (e *Engine) VerifyTokenWithTrustBundle(trustBundleJSON string, token string
 
 	var hasNow C.uint8_t
 	var nowVal C.uint64_t
+	var skewVal C.uint64_t
 	var cIss *C.char
 	var cAud *C.char
 
@@ -560,6 +570,7 @@ func (e *Engine) VerifyTokenWithTrustBundle(trustBundleJSON string, token string
 			hasNow = 1
 			nowVal = C.uint64_t(*opts.NowUnix)
 		}
+		skewVal = C.uint64_t(opts.ClockSkewSecs)
 		if opts.ExpectedIssuer != "" {
 			cIss = C.CString(opts.ExpectedIssuer)
 			defer C.free(unsafe.Pointer(cIss))
@@ -570,14 +581,32 @@ func (e *Engine) VerifyTokenWithTrustBundle(trustBundleJSON string, token string
 		}
 	}
 
-	var outBuf C.CrypShiftBuffer
-	if err := statusToError(C.crypshift_verify_token_with_trust_bundle(
-		e.ptr, cTB, cTok, hasNow, nowVal, cIss, cAud, &outBuf,
+	var outPayload C.CrypShiftBuffer
+	var outSuite C.CrypShiftBuffer
+	var outKid C.CrypShiftBuffer
+	if err := statusToError(C.crypshift_verify_token_with_trust_bundle_ex(
+		e.ptr, cTB, cTok, hasNow, nowVal, skewVal, cIss, cAud, &outPayload, &outSuite, &outKid,
 	)); err != nil {
-		C.crypshift_buffer_free_zeroize(&outBuf)
+		C.crypshift_buffer_free_zeroize(&outPayload)
+		C.crypshift_buffer_free_zeroize(&outSuite)
+		C.crypshift_buffer_free_zeroize(&outKid)
 		return nil, err
 	}
-	return takeAndZeroizeBuffer(&outBuf), nil
+	return &VerifiedToken{
+		Payload: takeAndZeroizeBuffer(&outPayload),
+		Suite:   string(takeAndZeroizeBuffer(&outSuite)),
+		KeyID:   string(takeAndZeroizeBuffer(&outKid)),
+	}, nil
+}
+
+// VerifyTokenWithTrustBundle verifies a compact PQC token against trustBundleJSON and optional claims
+// (preserving v0.2.0 return signature compatibility while honoring opts.ClockSkewSecs).
+func (e *Engine) VerifyTokenWithTrustBundle(trustBundleJSON string, token string, opts *TokenValidationOptions) ([]byte, error) {
+	res, err := e.VerifyTokenWithTrustBundleDetailed(trustBundleJSON, token, opts)
+	if err != nil {
+		return nil, err
+	}
+	return res.Payload, nil
 }
 
 // EnvelopeMetadata contains non-sensitive header fields inspected from a Version 1 or Version 2 CrypShift envelope.

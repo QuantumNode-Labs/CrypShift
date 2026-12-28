@@ -466,7 +466,8 @@ impl PyPolicyEngine {
 
     /// @notice Verifies a 3-part compact PQC token against a JSON `PublicTrustBundle` and optional claim constraints.
     /// @return Tuple `(payload_bytes, verified_suite_name, key_id_hex)`.
-    #[pyo3(signature = (trust_bundle_json, token, now_unix=None, expected_issuer=None, expected_audience=None))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (trust_bundle_json, token, now_unix=None, expected_issuer=None, expected_audience=None, clock_skew_secs=None))]
     pub fn verify_token_with_trust_bundle<'py>(
         &self,
         py: Python<'py>,
@@ -475,6 +476,7 @@ impl PyPolicyEngine {
         now_unix: Option<u64>,
         expected_issuer: Option<&str>,
         expected_audience: Option<&str>,
+        clock_skew_secs: Option<u64>,
     ) -> PyResult<(Bound<'py, PyBytes>, &'static str, String)> {
         let bundle = PublicTrustBundle::from_json_str(trust_bundle_json).map_err(to_py_err)?;
         let mut opts = TokenValidationOptions::new();
@@ -486,6 +488,9 @@ impl PyPolicyEngine {
         }
         if let Some(aud) = expected_audience {
             opts = opts.with_audience(aud);
+        }
+        if let Some(skew) = clock_skew_secs {
+            opts = opts.with_clock_skew(skew);
         }
         let verified = self
             .inner

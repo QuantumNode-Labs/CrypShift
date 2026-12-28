@@ -14,8 +14,9 @@ use crypshift_core::{
     backends::{awslc::AwsLcBackend, rustcrypto::RustCryptoBackend},
 };
 use crypshift_policy::{
-    CryptoPolicy, KemKeySet, PolicyEngine, SignedPolicyBundle, SigningKeySet, ValidatedPolicy,
-    open_stream, seal_stream,
+    CryptoPolicy, KemKeySet, PolicyEngine, SignedPolicyBundle, SigningKeySet,
+    TokenValidationOptions, ValidatedPolicy, open_stream, seal_stream,
+    sign_compact_token_with_keyset, verify_compact_token_with_trust_bundle,
 };
 use crypshift_verify::differential_fuzz_untrusted_and_stateful;
 use proptest::prelude::*;
@@ -394,4 +395,176 @@ proptest! {
         prop_assert_eq!(recovered, payload);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// @notice Formal Temporal Invariant & Cross-Runtime Differential Equivalence (`AwsLcBackend` == `RustCryptoBackend` == `C-ABI FFI`):
+    ///         Across arbitrary and extremal `u64` timestamps (`0`, `60`, `u64::MAX - 5`, `u64::MAX`), token verification
+    ///         succeeds iff `(now < exp + skew) && (now + skew >= nbf) && (iat <= now + max(skew, 60))` in exact `u128` arithmetic.
+    #[test]
+    fn prop_token_clock_skew_exact_u128_temporal_and_ffi_differential_invariants(
+        now in prop_oneof![
+            Just(0u64),
+            Just(60u64),
+            Just(1_900_000_000u64),
+            Just(u64::MAX - 5),
+            Just(u64::MAX),
+            any::<u64>(),
+        ],
+        exp in prop_oneof![
+            Just(0u64),
+            Just(1_900_000_000u64),
+            Just(u64::MAX - 5),
+            Just(u64::MAX),
+            any::<u64>(),
+        ],
+        nbf in prop_oneof![
+            Just(0u64),
+            Just(1_900_000_000u64),
+            Just(u64::MAX - 5),
+            Just(u64::MAX),
+            any::<u64>(),
+        ],
+        iat in prop_oneof![
+            Just(0u64),
+            Just(1_900_000_000u64),
+            Just(u64::MAX - 5),
+            Just(u64::MAX),
+            any::<u64>(),
+        ],
+        skew in prop_oneof![
+            Just(0u64),
+            Just(1u64),
+            Just(5u64),
+            Just(60u64),
+            Just(120u64),
+            Just(u64::MAX),
+            0u64..=86_400u64,
+        ],
+    ) {
+        use crypshift_ffi::{
+            CrypShiftBuffer, CrypShiftEngine, CrypShiftStatus, crypshift_buffer_free_zeroize,
+            crypshift_engine_free, crypshift_engine_new_default,
+            crypshift_verify_token_with_trust_bundle_ex,
+        };
+        use std::ffi::CString;
+
+        let eng_aws = engine_with_backend(CryptoPolicy::default_hybrid_l3(), BackendKind::AwsLc);
+        let eng_rc = engine_with_backend(CryptoPolicy::default_hybrid_l3(), BackendKind::RustCrypto);
+
+        let mut sks = SigningKeySet::new();
+        let kid = sks.generate_and_set_primary(&eng_aws).expect("sks gen");
+        let tb = sks.export_public_trust_bundle();
+        let tb_json = tb.to_json_string().expect("tb json");
+
+        let claims = format!(
+            "{{\"sub\":\"prop\",\"iss\":\"https://qn.idp\",\"aud\":\"vault\",\"exp\":{exp},\"nbf\":{nbf},\"iat\":{iat}}}"
+        );
+        let tok = sign_compact_token_with_keyset(&eng_rc, &sks, claims.as_bytes()).expect("sign");
+
+        let expected_ok = (u128::from(now) < u128::from(exp) + u128::from(skew))
+            && (u128::from(now) + u128::from(skew) >= u128::from(nbf))
+            && (u128::from(iat) <= u128::from(now) + u128::from(skew.max(60)));
+
+        let opts = TokenValidationOptions::new()
+            .with_now(now)
+            .with_clock_skew(skew)
+            .with_issuer("https://qn.idp")
+            .with_audience("vault");
+
+        let res_aws = verify_compact_token_with_trust_bundle(&eng_aws, &tb, &tok, &opts);
+        let res_rc = verify_compact_token_with_trust_bundle(&eng_rc, &tb, &tok, &opts);
+        prop_assert_eq!(res_aws.is_ok(), expected_ok, "AwsLc temporal skew mismatch");
+        prop_assert_eq!(res_rc.is_ok(), expected_ok, "RustCrypto temporal skew mismatch");
+
+        let tb_c = CString::new(tb_json).expect("tb cstr");
+        let tok_c = CString::new(tok).expect("tok cstr");
+        let iss_c = CString::new("https://qn.idp").expect("iss cstr");
+        let aud_c = CString::new("vault").expect("aud cstr");
+
+        unsafe {
+            let mut ffi_eng: *mut CrypShiftEngine = core::ptr::null_mut();
+            prop_assert_eq!(crypshift_engine_new_default(&mut ffi_eng), CrypShiftStatus::Ok);
+            let mut out_pt = CrypShiftBuffer { ptr: core::ptr::null_mut(), len: 0, cap: 0 };
+            let mut out_suite = CrypShiftBuffer { ptr: core::ptr::null_mut(), len: 0, cap: 0 };
+            let mut out_kid = CrypShiftBuffer { ptr: core::ptr::null_mut(), len: 0, cap: 0 };
+            let st = crypshift_verify_token_with_trust_bundle_ex(
+                ffi_eng,
+                tb_c.as_ptr(),
+                tok_c.as_ptr(),
+                1,
+                now,
+                skew,
+                iss_c.as_ptr(),
+                aud_c.as_ptr(),
+                &mut out_pt,
+                &mut out_suite,
+                &mut out_kid,
+            );
+            if expected_ok {
+                prop_assert_eq!(st, CrypShiftStatus::Ok);
+                prop_assert_eq!(
+                    core::slice::from_raw_parts(out_pt.ptr, out_pt.len),
+                    claims.as_bytes()
+                );
+                prop_assert_eq!(
+                    core::slice::from_raw_parts(out_suite.ptr, out_suite.len),
+                    b"ed25519-mldsa65"
+                );
+                let kid_hex = kid.to_hex();
+                prop_assert_eq!(
+                    core::slice::from_raw_parts(out_kid.ptr, out_kid.len),
+                    kid_hex.as_bytes()
+                );
+            } else {
+                prop_assert_eq!(st, CrypShiftStatus::PolicyViolation);
+            }
+            crypshift_buffer_free_zeroize(&mut out_pt);
+            crypshift_buffer_free_zeroize(&mut out_suite);
+            crypshift_buffer_free_zeroize(&mut out_kid);
+            crypshift_engine_free(ffi_eng);
+        }
+    }
+}
+
+/// @notice Canary Test: Asserts zero legacy organization references exist anywhere in the public source tree.
+#[test]
+fn canary_zero_legacy_org_references_in_workspace_manifests_and_sources() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
+    let forbidden = ["hack", "syndicate"].concat();
+
+    fn scan_dir(dir: &Path, needle: &str) {
+        for entry in fs::read_dir(dir).expect("read_dir") {
+            let entry = entry.expect("entry");
+            let path = entry.path();
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if matches!(
+                name_str.as_ref(),
+                ".git" | "target" | "scripts" | "vectors" | "prebuilds" | "__pycache__"
+            ) {
+                continue;
+            }
+            if path.is_dir() {
+                scan_dir(&path, needle);
+            } else if name_str != "Cargo.lock"
+                || path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str())
+                    != Some("fuzz")
+            {
+                if let Ok(txt) = fs::read_to_string(&path) {
+                    assert!(
+                        !txt.to_ascii_lowercase().contains(needle),
+                        "legacy brand leakage detected in {}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    scan_dir(repo_root, &forbidden);
 }

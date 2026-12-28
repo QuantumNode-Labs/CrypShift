@@ -429,6 +429,27 @@ aead:
 	if _, err := eng.VerifyTokenWithTrustBundle(bundleJSON, tok, &TokenValidationOptions{NowUnix: &nowExpired}); err == nil {
 		t.Fatalf("expected expired PQC token rejection")
 	}
+	// Verify ClockSkewSecs tolerance + VerifyTokenWithTrustBundleDetailed (Suite + KeyID parity)
+	nowDrifted := uint64(1900003604)
+	detailedTok, err := eng.VerifyTokenWithTrustBundleDetailed(bundleJSON, tok, &TokenValidationOptions{
+		NowUnix:          &nowDrifted,
+		ExpectedIssuer:   "https://auth.example",
+		ExpectedAudience: "ledger",
+		ClockSkewSecs:    5,
+	})
+	if err != nil {
+		t.Fatalf("VerifyTokenWithTrustBundleDetailed with ClockSkewSecs=5 failed: %v", err)
+	}
+	if !bytes.Equal(detailedTok.Payload, claims) || detailedTok.Suite != "ed25519-mldsa87" || detailedTok.KeyID != sigKid {
+		t.Fatalf("unexpected Detailed VerifiedToken: suite=%q kid=%q wantKid=%q", detailedTok.Suite, detailedTok.KeyID, sigKid)
+	}
+	nowBeyondSkew := uint64(1900003605)
+	if _, err := eng.VerifyTokenWithTrustBundleDetailed(bundleJSON, tok, &TokenValidationOptions{
+		NowUnix:       &nowBeyondSkew,
+		ClockSkewSecs: 5,
+	}); err == nil {
+		t.Fatalf("expected PQC token rejection at exp + ClockSkewSecs boundary")
+	}
 
 	if err := restoredSKS.Revoke(sigKid); err != nil {
 		t.Fatalf("SigningKeySet Revoke: %v", err)

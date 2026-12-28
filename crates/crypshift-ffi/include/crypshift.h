@@ -489,6 +489,28 @@ CrypShiftStatus crypshift_verify_token_with_trust_bundle(
 );
 
 /**
+ * @notice Extended compact PQC token verification supporting clock_skew_secs and optional authenticated
+ *         signature suite and KeyId output buffers while preserving v0.2.0 ABI compatibility.
+ * @param clock_skew_secs Permitted clock skew tolerance in seconds for exp, nbf, and iat (0 for strict).
+ * @param out_payload Mandatory non-null destination CrypShiftBuffer receiving decoded token payload bytes.
+ * @param out_suite_utf8 Optional destination CrypShiftBuffer receiving verified suite string (may be NULL).
+ * @param out_key_id_utf8 Optional destination CrypShiftBuffer receiving 16-hex signer KeyId (may be NULL).
+ */
+CrypShiftStatus crypshift_verify_token_with_trust_bundle_ex(
+    const CrypShiftEngine *engine,
+    const char *trust_bundle_json_cstr,
+    const char *token_cstr,
+    uint8_t has_now_unix,
+    uint64_t now_unix,
+    uint64_t clock_skew_secs,
+    const char *expected_issuer_cstr,
+    const char *expected_audience_cstr,
+    CrypShiftBuffer *out_payload,
+    CrypShiftBuffer *out_suite_utf8,
+    CrypShiftBuffer *out_key_id_utf8
+);
+
+/**
  * @notice Exports a UTF-8 JSON snapshot of live PQC vs legacy runtime migration metrics for engine.
  */
 CrypShiftStatus crypshift_engine_metrics_json(

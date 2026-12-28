@@ -1417,6 +1417,46 @@ pub unsafe extern "C" fn crypshift_verify_token_with_trust_bundle(
     expected_audience_cstr: *const c_char,
     out_payload: *mut CrypShiftBuffer,
 ) -> CrypShiftStatus {
+    // SAFETY: Forwards exact caller pointers to `_ex` with `clock_skew_secs = 0` and NULL optional metadata outputs.
+    unsafe {
+        crypshift_verify_token_with_trust_bundle_ex(
+            engine,
+            trust_bundle_json_cstr,
+            token_cstr,
+            has_now_unix,
+            now_unix,
+            0,
+            expected_issuer_cstr,
+            expected_audience_cstr,
+            out_payload,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        )
+    }
+}
+
+/// @notice Extended 3-part compact PQC token verification supporting `clock_skew_secs` and optional
+///         `out_suite_utf8` / `out_key_id_utf8` buffers while keeping `crypshift_verify_token_with_trust_bundle` ABI-stable.
+/// @custom:safety Pointer arguments must be NULL or valid NUL-terminated C strings / writable buffer pointers.
+///
+/// # Safety
+/// `engine`, `trust_bundle_json_cstr`, `token_cstr`, and `out_payload` must be NULL or valid pointers;
+/// `expected_issuer_cstr`, `expected_audience_cstr`, `out_suite_utf8`, and `out_key_id_utf8` may be NULL or valid pointers.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn crypshift_verify_token_with_trust_bundle_ex(
+    engine: *const CrypShiftEngine,
+    trust_bundle_json_cstr: *const c_char,
+    token_cstr: *const c_char,
+    has_now_unix: u8,
+    now_unix: u64,
+    clock_skew_secs: u64,
+    expected_issuer_cstr: *const c_char,
+    expected_audience_cstr: *const c_char,
+    out_payload: *mut CrypShiftBuffer,
+    out_suite_utf8: *mut CrypShiftBuffer,
+    out_key_id_utf8: *mut CrypShiftBuffer,
+) -> CrypShiftStatus {
     ffi_guard(|| {
         if engine.is_null()
             || trust_bundle_json_cstr.is_null()
@@ -1453,7 +1493,7 @@ pub unsafe extern "C" fn crypshift_verify_token_with_trust_bundle(
             Ok(b) => b,
             Err(err) => return map_policy_error(err),
         };
-        let mut opts = TokenValidationOptions::new();
+        let mut opts = TokenValidationOptions::new().with_clock_skew(clock_skew_secs);
         if has_now_unix != 0 {
             opts = opts.with_now(now_unix);
         }
@@ -1468,6 +1508,14 @@ pub unsafe extern "C" fn crypshift_verify_token_with_trust_bundle(
             Ok(verified) => {
                 unsafe {
                     *out_payload = CrypShiftBuffer::from_vec(verified.payload);
+                    if !out_suite_utf8.is_null() {
+                        *out_suite_utf8 =
+                            CrypShiftBuffer::from_vec(verified.suite.as_str().as_bytes().to_vec());
+                    }
+                    if !out_key_id_utf8.is_null() {
+                        let kid_bytes = verified.header.kid.unwrap_or_default().into_bytes();
+                        *out_key_id_utf8 = CrypShiftBuffer::from_vec(kid_bytes);
+                    }
                 }
                 CrypShiftStatus::Ok
             }
@@ -1862,6 +1910,80 @@ mod tests {
                 CrypShiftStatus::Ok
             );
             assert_eq!(core::slice::from_raw_parts(out_claims.ptr, out_claims.len), claims);
+
+            // Verify extended `_ex` C-ABI with clock_skew_secs + suite/kid outputs and NULL optional pointers under Miri
+            let mut ex_claims = CrypShiftBuffer { ptr: ptr::null_mut(), len: 0, cap: 0 };
+            let mut ex_suite = CrypShiftBuffer { ptr: ptr::null_mut(), len: 0, cap: 0 };
+            let mut ex_kid = CrypShiftBuffer { ptr: ptr::null_mut(), len: 0, cap: 0 };
+            assert_eq!(
+                crypshift_verify_token_with_trust_bundle_ex(
+                    engine,
+                    tb_c.as_ptr().cast::<c_char>(),
+                    tok_c.as_ptr().cast::<c_char>(),
+                    1,
+                    1_900_003_604,
+                    5,
+                    iss_c.as_ptr().cast::<c_char>(),
+                    aud_c.as_ptr().cast::<c_char>(),
+                    &mut ex_claims,
+                    &mut ex_suite,
+                    &mut ex_kid
+                ),
+                CrypShiftStatus::Ok
+            );
+            assert_eq!(core::slice::from_raw_parts(ex_claims.ptr, ex_claims.len), claims);
+            let expected_suite: &[u8] = if cfg!(miri) {
+                b"classical-ed25519"
+            } else {
+                b"ed25519-mldsa65"
+            };
+            assert_eq!(
+                core::slice::from_raw_parts(ex_suite.ptr, ex_suite.len),
+                expected_suite
+            );
+            assert_eq!(
+                core::slice::from_raw_parts(ex_kid.ptr, ex_kid.len),
+                core::slice::from_raw_parts(skid_buf.ptr, skid_buf.len)
+            );
+            let mut ex_null_opt = CrypShiftBuffer { ptr: ptr::null_mut(), len: 0, cap: 0 };
+            assert_eq!(
+                crypshift_verify_token_with_trust_bundle_ex(
+                    engine,
+                    tb_c.as_ptr().cast::<c_char>(),
+                    tok_c.as_ptr().cast::<c_char>(),
+                    1,
+                    1_900_003_604,
+                    5,
+                    ptr::null(),
+                    ptr::null(),
+                    &mut ex_null_opt,
+                    ptr::null_mut(),
+                    ptr::null_mut()
+                ),
+                CrypShiftStatus::Ok
+            );
+            let mut ex_rejected = CrypShiftBuffer { ptr: ptr::null_mut(), len: 0, cap: 0 };
+            assert_eq!(
+                crypshift_verify_token_with_trust_bundle_ex(
+                    engine,
+                    tb_c.as_ptr().cast::<c_char>(),
+                    tok_c.as_ptr().cast::<c_char>(),
+                    1,
+                    1_900_003_605,
+                    5,
+                    ptr::null(),
+                    ptr::null(),
+                    &mut ex_rejected,
+                    ptr::null_mut(),
+                    ptr::null_mut()
+                ),
+                CrypShiftStatus::PolicyViolation
+            );
+            crypshift_buffer_free_zeroize(&mut ex_claims);
+            crypshift_buffer_free_zeroize(&mut ex_suite);
+            crypshift_buffer_free_zeroize(&mut ex_kid);
+            crypshift_buffer_free_zeroize(&mut ex_null_opt);
+            crypshift_buffer_free_zeroize(&mut ex_rejected);
 
             // Double-free & NULL safety check under Miri
             crypshift_buffer_free_zeroize(&mut pk);

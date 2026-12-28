@@ -138,6 +138,30 @@ int main(void) {
     assert(crypshift_verify_token_with_trust_bundle(
         eng, trust_cstr, tok_cstr, 1, 1900003601ULL, NULL, NULL, &bad_payload
     ) == CRYPSHIFT_ERR_POLICY_VIOLATION);
+
+    /* Extended _ex C-ABI with clock_skew_secs=5 tolerates +4s drift and returns suite + 16-hex KeyId */
+    CrypShiftBuffer skew_payload = {0}, skew_suite = {0}, skew_kid = {0};
+    assert(crypshift_verify_token_with_trust_bundle_ex(
+        eng, trust_cstr, tok_cstr, 1, 1900003604ULL, 5ULL, "https://idp.local", "core",
+        &skew_payload, &skew_suite, &skew_kid
+    ) == CRYPSHIFT_OK);
+    assert(skew_payload.len == sizeof(claims) - 1 && memcmp(skew_payload.ptr, claims, skew_payload.len) == 0);
+    assert(skew_suite.len == 15 && memcmp(skew_suite.ptr, "ed25519-mldsa87", 15) == 0);
+    assert(skew_kid.len == sig_kid.len && memcmp(skew_kid.ptr, sig_kid.ptr, sig_kid.len) == 0);
+    /* NULL optional suite/kid outputs are safely accepted, while >= exp + skew (1900003605) is rejected */
+    CrypShiftBuffer skew_null_opts = {0};
+    assert(crypshift_verify_token_with_trust_bundle_ex(
+        eng, trust_cstr, tok_cstr, 1, 1900003604ULL, 5ULL, NULL, NULL,
+        &skew_null_opts, NULL, NULL
+    ) == CRYPSHIFT_OK);
+    assert(crypshift_verify_token_with_trust_bundle_ex(
+        eng, trust_cstr, tok_cstr, 1, 1900003605ULL, 5ULL, NULL, NULL,
+        &bad_payload, NULL, NULL
+    ) == CRYPSHIFT_ERR_POLICY_VIOLATION);
+    crypshift_buffer_free_zeroize(&skew_payload);
+    crypshift_buffer_free_zeroize(&skew_suite);
+    crypshift_buffer_free_zeroize(&skew_kid);
+    crypshift_buffer_free_zeroize(&skew_null_opts);
     crypshift_buffer_free_zeroize(&tok_buf);
     crypshift_buffer_free_zeroize(&tok_payload);
     crypshift_buffer_free_zeroize(&bad_payload);
