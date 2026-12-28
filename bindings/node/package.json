@@ -1,6 +1,6 @@
 {
   "name": "@crypshift/node",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Native Node.js and TypeScript bindings for the CrypShift Post-Quantum Crypto-Agility SDK",
   "homepage": "https://github.com/QuantumNode-Labs/CrypShift#readme",
   "main": "index.cjs",

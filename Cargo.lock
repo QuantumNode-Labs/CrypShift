@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-control-plane"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
@@ -357,7 +357,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-ffi"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-kms"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-node"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-policy"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aws-lc-rs",
  "crypshift-core",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-py"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-verify"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aws-lc-rs",
  "crypshift-control-plane",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "crypshift-wasm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crypshift-core",
  "crypshift-policy",

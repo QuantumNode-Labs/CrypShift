@@ -41,7 +41,7 @@ crypshift estimate policies/cnsa-2.0-pure-pqc-l5.yaml
 
 ```yaml
 - name: CrypShift PQC Discovery & Policy Gate
-  uses: QuantumNode-Labs/CrypShift@v0.2.0
+  uses: QuantumNode-Labs/CrypShift@v0.2.1
   with:
     policy: policies/default-hybrid-l3.yaml
     scan-path: .

@@ -19,8 +19,8 @@ doc = false
 workspace = true
 
 [dependencies]
-crypshift-core = { path = "../crypshift-core", version = "0.2.0" }
-crypshift-policy = { path = "../crypshift-policy", version = "0.2.0" }
+crypshift-core = { path = "../crypshift-core", version = "0.2.1" }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.1" }
 serde.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true

@@ -14,8 +14,8 @@ description = "Signed PQC policy distribution Control Plane, CycloneDX 1.6 CBOM 
 workspace = true
 
 [dependencies]
-crypshift-core = { path = "../crypshift-core", version = "0.2.0" }
-crypshift-policy = { path = "../crypshift-policy", version = "0.2.0" }
+crypshift-core = { path = "../crypshift-core", version = "0.2.1" }
+crypshift-policy = { path = "../crypshift-policy", version = "0.2.1" }
 serde.workspace = true
 serde_json.workspace = true
 sha3.workspace = true
