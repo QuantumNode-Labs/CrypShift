@@ -21,6 +21,7 @@ export interface TokenValidationOptions {
   nowUnix?: number | null;
   expectedIssuer?: string | null;
   expectedAudience?: string | null;
+  clockSkewSecs?: number | null;
 }
 
 export interface VerifiedToken {

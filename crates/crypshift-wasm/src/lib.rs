@@ -391,15 +391,16 @@ impl WasmPolicyEngine {
         now_unix: Option<f64>,
         expected_issuer: Option<String>,
         expected_audience: Option<String>,
+        clock_skew_secs: Option<f64>,
     ) -> Result<Vec<u8>, JsError> {
         let bundle = PublicTrustBundle::from_json_str(trust_bundle_json)
             .map_err(|e| JsError::new(&e.to_string()))?;
         let mut opts = TokenValidationOptions::new();
         if let Some(now_f) = now_unix {
-            if !now_f.is_finite() || now_f < 0.0 || now_f > (u64::MAX as f64) {
-                return Err(JsError::new("now_unix must be a finite non-negative integer"));
-            }
-            opts = opts.with_now(now_f as u64);
+            opts = opts.with_now(parse_wasm_safe_u64(now_f, "now_unix")?);
+        }
+        if let Some(skew_f) = clock_skew_secs {
+            opts = opts.with_clock_skew(parse_wasm_safe_u64(skew_f, "clock_skew_secs")?);
         }
         if let Some(ref iss) = expected_issuer {
             opts = opts.with_issuer(iss);
@@ -413,6 +414,25 @@ impl WasmPolicyEngine {
             .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(verified.payload)
     }
+}
+
+/// @notice Maximum exact integer representable in IEEE-754 double precision (`Number.MAX_SAFE_INTEGER = 2^53 - 1`).
+const MAX_WASM_JS_SAFE_INT_F64: f64 = 9_007_199_254_740_991.0;
+
+fn validate_wasm_safe_u64(val: f64) -> Option<u64> {
+    if !val.is_finite() || val < 0.0 || val > MAX_WASM_JS_SAFE_INT_F64 || val.fract() != 0.0 {
+        None
+    } else {
+        Some(val as u64)
+    }
+}
+
+fn parse_wasm_safe_u64(val: f64, field_name: &str) -> Result<u64, JsError> {
+    validate_wasm_safe_u64(val).ok_or_else(|| {
+        JsError::new(&format!(
+            "{field_name} must be a safe non-negative integer (0..=9007199254740991)"
+        ))
+    })
 }
 
 /// @title WasmEnvelopeMetadata
@@ -725,5 +745,31 @@ aead:
             .reload_signed_bundle(&bundle_json, &tb_json, 1_900_000_100.0)
             .expect("reload signed bundle");
         assert_eq!(seq as u64, 1);
+
+        // Verify PQC compact token clock_skew_secs parity and strict IEEE-754 integer bounds in WASM.
+        let tok = engine
+            .issue_token_with_keyset(
+                &cp_sks,
+                b"{\"sub\":\"wasm\",\"iss\":\"https://w.idp\",\"aud\":\"edge\",\"nbf\":1900000010,\"exp\":1900003600}",
+            )
+            .expect("issue wasm token");
+        let skewed_pt = engine
+            .verify_token_with_trust_bundle(
+                &tb_json,
+                &tok,
+                Some(1_900_003_604.0),
+                Some("https://w.idp".to_owned()),
+                Some("edge".to_owned()),
+                Some(5.0),
+            )
+            .expect("wasm clock_skew_secs=5 accepts +4s drift");
+        assert!(skewed_pt.starts_with(b"{\"sub\":\"wasm\""));
+        assert_eq!(validate_wasm_safe_u64(5.0), Some(5));
+        assert_eq!(validate_wasm_safe_u64(0.0), Some(0));
+        assert_eq!(validate_wasm_safe_u64(f64::NAN), None);
+        assert_eq!(validate_wasm_safe_u64(f64::INFINITY), None);
+        assert_eq!(validate_wasm_safe_u64(-1.0), None);
+        assert_eq!(validate_wasm_safe_u64(1.5), None);
+        assert_eq!(validate_wasm_safe_u64(MAX_WASM_JS_SAFE_INT_F64 + 2.0), None);
     }
 }

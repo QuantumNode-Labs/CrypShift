@@ -285,7 +285,7 @@ fn validate_authenticated_claims(
                     "missing or non-integer 'exp' claim".into(),
                 )
             })?;
-        if now >= exp.saturating_add(options.max_clock_skew_secs) {
+        if u128::from(now) >= u128::from(exp) + u128::from(options.max_clock_skew_secs) {
             return Err(PolicyError::TokenClaimValidationFailed(format!(
                 "token expired at {exp} (now={now})"
             )));
@@ -295,7 +295,7 @@ fn validate_authenticated_claims(
             let nbf = nbf_val.as_u64().ok_or_else(|| {
                 PolicyError::TokenClaimValidationFailed("non-integer 'nbf' claim".into())
             })?;
-            if now.saturating_add(options.max_clock_skew_secs) < nbf {
+            if u128::from(now) + u128::from(options.max_clock_skew_secs) < u128::from(nbf) {
                 return Err(PolicyError::TokenClaimValidationFailed(format!(
                     "token not valid before {nbf} (now={now})"
                 )));
@@ -306,8 +306,8 @@ fn validate_authenticated_claims(
             let iat = iat_val.as_u64().ok_or_else(|| {
                 PolicyError::TokenClaimValidationFailed("non-integer 'iat' claim".into())
             })?;
-            let max_future = now.saturating_add(options.max_clock_skew_secs.max(60));
-            if iat > max_future {
+            let max_future = u128::from(now) + u128::from(options.max_clock_skew_secs.max(60));
+            if u128::from(iat) > max_future {
                 return Err(PolicyError::TokenClaimValidationFailed(format!(
                     "token 'iat' ({iat}) exceeds maximum allowed timestamp ({max_future})"
                 )));
