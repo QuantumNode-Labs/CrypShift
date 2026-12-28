@@ -80,8 +80,35 @@ jobs:
       - name: Install NASM on Windows (required by aws-lc-sys)
         if: runner.os == 'Windows'
         run: choco install nasm -y
+      - name: Configure OPSEC path-remapping RUSTFLAGS
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          ws = os.environ["GITHUB_WORKSPACE"]
+          home = os.path.expanduser("~")
+          cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
+          flags = f"--remap-path-prefix={ws}=/src --remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={home}=/build"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"RUSTFLAGS={flags}\n")
+          PY
       - name: Build release CLI binary
         run: cargo build --release -p crypshift-cli --target ${{ matrix.target }}
+      - name: Verify zero host-path leakage in stripped CLI binary
+        shell: bash
+        env:
+          TARGET_TRIPLE: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+        run: |
+          python3 - <<'PY'
+          import os
+          p = os.path.join("target", os.environ["TARGET_TRIPLE"], "release", os.environ["BIN_NAME"])
+          data = open(p, "rb").read()
+          for needle in (os.environ["GITHUB_WORKSPACE"].encode(), os.path.expanduser("~").encode()):
+              if needle and needle in data:
+                  raise SystemExit(f"OPSEC failure: build host path {needle!r} leaked into {p}")
+          print(f"OPSEC binary audit passed for {p} ({len(data)} bytes)")
+          PY
       - name: Package CLI archive and portable SHA-256 checksum
         shell: bash
         env:
@@ -126,6 +153,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Configure OPSEC path-remapping RUSTFLAGS
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          ws = os.environ["GITHUB_WORKSPACE"]
+          home = os.path.expanduser("~")
+          cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
+          flags = f"--remap-path-prefix={ws}=/src --remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={home}=/build"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"RUSTFLAGS={flags}\n")
+          PY
       - uses: PyO3/maturin-action@v1
         with:
           working-directory: crates/crypshift-py
@@ -168,6 +207,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Configure OPSEC path-remapping RUSTFLAGS
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          ws = os.environ["GITHUB_WORKSPACE"]
+          home = os.path.expanduser("~")
+          cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
+          flags = f"--remap-path-prefix={ws}=/src --remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={home}=/build"
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"RUSTFLAGS={flags}\n")
+          PY
       - name: Build crypshift-node and smoke-test prebuild
         shell: bash
         env:
