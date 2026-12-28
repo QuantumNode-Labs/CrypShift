@@ -80,17 +80,41 @@ jobs:
       - name: Install NASM on Windows (required by aws-lc-sys)
         if: runner.os == 'Windows'
         run: choco install nasm -y
-      - name: Configure OPSEC path-remapping RUSTFLAGS
+      - name: Configure OPSEC path-remapping RUSTFLAGS and C/MSVC flags
         shell: bash
         run: |
           python3 - <<'PY'
-          import os
+          import os, sys
           ws = os.environ["GITHUB_WORKSPACE"]
           home = os.path.expanduser("~")
-          cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
-          flags = f"--remap-path-prefix={ws}=/src --remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={home}=/build"
+          if sys.platform == "win32":
+              cargo_home = r"D:\cargo"
+              os.makedirs(cargo_home, exist_ok=True)
+              rflags = (
+                  f"--remap-path-prefix={ws}=/src "
+                  f"--remap-path-prefix={cargo_home}=/cargo "
+                  f"--remap-path-prefix={home}=/build "
+                  "-C link-arg=/PDBALTPATH:%_PDB% -C link-arg=/Brepro"
+              )
+              cflags = f"/Brepro /d1trimfile:{ws} /d1trimfile:{cargo_home} /d1trimfile:{home}"
+          else:
+              cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
+              rflags = (
+                  f"--remap-path-prefix={ws}=/src "
+                  f"--remap-path-prefix={cargo_home}=/cargo "
+                  f"--remap-path-prefix={home}=/build"
+              )
+              cflags = (
+                  f"-ffile-prefix-map={ws}=/src "
+                  f"-ffile-prefix-map={cargo_home}=/cargo "
+                  f"-ffile-prefix-map={home}=/build"
+              )
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
-              fh.write(f"RUSTFLAGS={flags}\n")
+              if sys.platform == "win32":
+                  fh.write(f"CARGO_HOME={cargo_home}\n")
+              fh.write(f"RUSTFLAGS={rflags}\n")
+              fh.write(f"CFLAGS={cflags}\n")
+              fh.write(f"CXXFLAGS={cflags}\n")
           PY
       - name: Build release CLI binary
         run: cargo build --release -p crypshift-cli --target ${{ matrix.target }}
@@ -153,17 +177,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Configure OPSEC path-remapping RUSTFLAGS
+      - name: Configure OPSEC path-remapping RUSTFLAGS and C/MSVC flags
         shell: bash
         run: |
           python3 - <<'PY'
-          import os
+          import os, sys
           ws = os.environ["GITHUB_WORKSPACE"]
           home = os.path.expanduser("~")
-          cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
-          flags = f"--remap-path-prefix={ws}=/src --remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={home}=/build"
+          if sys.platform == "win32":
+              cargo_home = r"D:\cargo"
+              os.makedirs(cargo_home, exist_ok=True)
+              rflags = (
+                  f"--remap-path-prefix={ws}=/src "
+                  f"--remap-path-prefix={cargo_home}=/cargo "
+                  f"--remap-path-prefix={home}=/build "
+                  "-C link-arg=/PDBALTPATH:%_PDB% -C link-arg=/Brepro"
+              )
+              cflags = f"/Brepro /d1trimfile:{ws} /d1trimfile:{cargo_home} /d1trimfile:{home}"
+          else:
+              cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
+              rflags = (
+                  f"--remap-path-prefix={ws}=/src "
+                  f"--remap-path-prefix={cargo_home}=/cargo "
+                  f"--remap-path-prefix={home}=/build"
+              )
+              cflags = (
+                  f"-ffile-prefix-map={ws}=/src "
+                  f"-ffile-prefix-map={cargo_home}=/cargo "
+                  f"-ffile-prefix-map={home}=/build"
+              )
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
-              fh.write(f"RUSTFLAGS={flags}\n")
+              if sys.platform == "win32":
+                  fh.write(f"CARGO_HOME={cargo_home}\n")
+              fh.write(f"RUSTFLAGS={rflags}\n")
+              fh.write(f"CFLAGS={cflags}\n")
+              fh.write(f"CXXFLAGS={cflags}\n")
           PY
       - uses: PyO3/maturin-action@v1
         with:
@@ -207,17 +255,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Configure OPSEC path-remapping RUSTFLAGS
+      - name: Configure OPSEC path-remapping RUSTFLAGS and C/MSVC flags
         shell: bash
         run: |
           python3 - <<'PY'
-          import os
+          import os, sys
           ws = os.environ["GITHUB_WORKSPACE"]
           home = os.path.expanduser("~")
-          cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
-          flags = f"--remap-path-prefix={ws}=/src --remap-path-prefix={cargo_home}=/cargo --remap-path-prefix={home}=/build"
+          if sys.platform == "win32":
+              cargo_home = r"D:\cargo"
+              os.makedirs(cargo_home, exist_ok=True)
+              rflags = (
+                  f"--remap-path-prefix={ws}=/src "
+                  f"--remap-path-prefix={cargo_home}=/cargo "
+                  f"--remap-path-prefix={home}=/build "
+                  "-C link-arg=/PDBALTPATH:%_PDB% -C link-arg=/Brepro"
+              )
+              cflags = f"/Brepro /d1trimfile:{ws} /d1trimfile:{cargo_home} /d1trimfile:{home}"
+          else:
+              cargo_home = os.environ.get("CARGO_HOME") or os.path.join(home, ".cargo")
+              rflags = (
+                  f"--remap-path-prefix={ws}=/src "
+                  f"--remap-path-prefix={cargo_home}=/cargo "
+                  f"--remap-path-prefix={home}=/build"
+              )
+              cflags = (
+                  f"-ffile-prefix-map={ws}=/src "
+                  f"-ffile-prefix-map={cargo_home}=/cargo "
+                  f"-ffile-prefix-map={home}=/build"
+              )
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
-              fh.write(f"RUSTFLAGS={flags}\n")
+              if sys.platform == "win32":
+                  fh.write(f"CARGO_HOME={cargo_home}\n")
+              fh.write(f"RUSTFLAGS={rflags}\n")
+              fh.write(f"CFLAGS={cflags}\n")
+              fh.write(f"CXXFLAGS={cflags}\n")
           PY
       - name: Build crypshift-node and smoke-test prebuild
         shell: bash
