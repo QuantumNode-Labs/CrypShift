@@ -1932,9 +1932,14 @@ mod tests {
                 CrypShiftStatus::Ok
             );
             assert_eq!(core::slice::from_raw_parts(ex_claims.ptr, ex_claims.len), claims);
+            let expected_suite: &[u8] = if cfg!(miri) {
+                b"classical-ed25519"
+            } else {
+                b"ed25519-mldsa65"
+            };
             assert_eq!(
                 core::slice::from_raw_parts(ex_suite.ptr, ex_suite.len),
-                b"ed25519-mldsa65"
+                expected_suite
             );
             assert_eq!(
                 core::slice::from_raw_parts(ex_kid.ptr, ex_kid.len),
